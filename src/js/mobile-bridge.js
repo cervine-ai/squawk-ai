@@ -75,15 +75,8 @@
       window.SquawkProviders.chat(provider, await keyFor(provider?.id), messages, temperature)),
     listModels: wrap(async (provider) => window.SquawkProviders.listModels(provider, await keyFor(provider?.id))),
     listAvatars: wrap(async () => (await localFetch('../assets/avatars/credits.json')).json()),
-    // Phone: write to the app cache and open Android's share sheet (save to Files/Drive, send…).
-    // Plain browser (testing): a normal download.
+    // Export: a normal download, which Android saves to the Downloads folder.
     saveFile: wrap(async (name, text) => {
-      const P = window.Capacitor?.Plugins;
-      if (P?.Filesystem && P?.Share) {
-        const file = await P.Filesystem.writeFile({ path: name, data: text, directory: 'CACHE', encoding: 'utf8' });
-        await P.Share.share({ title: name, files: [file.uri] });
-        return name;
-      }
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
       a.download = name;

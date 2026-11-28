@@ -19,7 +19,7 @@ npm run dist
 
 ## Android app
 
-The ready-made debug APK is `dist\Squawk AI 1.4.0 (Android).apk`. Copy it to your phone and open it (Android will ask you to allow installs from that app). iPhone builds need a Mac.
+The ready-made debug APK is `dist\Squawk AI 1.4.1 (Android).apk`. Copy it to your phone and open it (Android will ask you to allow installs from that app). iPhone builds need a Mac.
 
 Rebuild after changing the code (uses the JDK and Android SDK installed in `%LOCALAPPDATA%\squawk-build`):
 
@@ -49,7 +49,7 @@ The APK lands in `android\app\build\outputs\apk\debug\app-debug.apk`. The phone 
 - **Stories**: characters post short full-screen stories after big moments (and now and then on their own). Tap a bubble at the top of Home; reply in the comments and they answer. Turn off in World settings.
 - **Events**: pick who it's with, then "Surprise me" or write your own scene. Regenerate the latest part and flip between versions with ‹ ›. In person, characters talk normally rather than in their posting style.
 - **Generate with AI** in the character and world editors fills in the fields from an optional idea.
-- **Export / Import**: export a character, all characters, a world, or a world + its characters pack (`.squawk.json`) from the Characters and Worlds tabs; Import reads them back. On the phone, export opens the share sheet.
+- **Export / Import**: export a character, all characters, a world, or a world + its characters pack (`.squawk.json`) from the Characters and Worlds tabs; Import reads them back. On the phone, exports are saved to your Downloads folder.
 - **Phone gestures**: swipe right to pull out the menu drawer, swipe left to close it, pull down on Home to make someone squawk.
 - Background activity pauses when the window isn't focused, after 10 minutes without input, or after repeated AI errors, so it doesn't burn API credits.
 

@@ -28,7 +28,8 @@ async function savePack(filename, pack) {
   const text = JSON.stringify({ format: PACK_FORMAT, version: 1, exportedAt: new Date().toISOString(), ...pack }, null, 1);
   const res = await window.squawk.saveFile(filename, text);
   if (!res.ok) return toast('Export failed: ' + res.error, 'error');
-  if (res.value) toast('Exported ' + filename, 'ok');
+  if (!res.value) return; // save dialog cancelled
+  toast(window.squawk.mobile ? `Saved to Downloads/${filename}` : `Exported to ${res.value}`, 'ok');
 }
 
 ACTIONS['export-char'] = (el) => {

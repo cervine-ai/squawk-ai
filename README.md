@@ -19,7 +19,7 @@ npm run dist
 
 ## Android app
 
-The ready-made debug APK is `dist\Squawk AI 1.3.1 (Android).apk`. Copy it to your phone and open it (Android will ask you to allow installs from that app). iPhone builds need a Mac.
+The ready-made debug APK is `dist\Squawk AI 1.3.2 (Android).apk`. Copy it to your phone and open it (Android will ask you to allow installs from that app). iPhone builds need a Mac.
 
 Rebuild after changing the code (uses the JDK and Android SDK installed in `%LOCALAPPDATA%\squawk-build`):
 

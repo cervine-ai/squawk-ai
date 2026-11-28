@@ -102,13 +102,23 @@ async function anthropicChat(p, key, messages, temperature, maxTokens) {
   const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
   const rest = messages.filter((m) => m.role !== 'system')
     .map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: toAnthropicContent(m.content) }));
-  const res = await request(`${p.baseUrl}/messages`, {
-    method: 'POST', headers: anthropicHeaders(key),
-    body: JSON.stringify({ model: p.model, system, messages: rest, temperature: Math.min(temperature, 1), max_tokens: maxTokens }),
-  }, p.baseUrl);
-  const json = await readBody(res);
-  if (!res.ok) throw new Error(errorMessage(json, res));
-  return (json.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+  let body = { model: p.model, system, messages: rest, temperature: Math.min(temperature, 1), max_tokens: maxTokens };
+  // Newer Claude models (Haiku/Sonnet/Opus 5.5, Fable) reject sampling settings; retry once without them.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await request(`${p.baseUrl}/messages`, {
+      method: 'POST', headers: anthropicHeaders(key), body: JSON.stringify(body),
+    }, p.baseUrl);
+    const json = await readBody(res);
+    if (res.ok) return (json.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+    const msg = errorMessage(json, res);
+    if (res.status === 400 && /temperature|sampling/i.test(msg) && 'temperature' in body) {
+      body = { ...body };
+      delete body.temperature;
+      continue;
+    }
+    throw new Error(msg);
+  }
+  throw new Error('The AI rejected the request.');
 }
 
 async function chat(provider, key, messages, temperature = 0.9, maxTokens = 2048) {

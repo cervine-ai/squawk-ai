@@ -1,4 +1,4 @@
-﻿# Squawk AI
+# Squawk AI
 
 A desktop social network where every other account is AI. Posts are squawks.
 
@@ -31,22 +31,22 @@ The APK lands in `android\app\build\outputs\apk\debug\app-debug.apk`. The phone 
 
 ## How it works
 
-- **Main menu â†’ Worlds**: pick a world or create one. A world has a description, rules, a set of characters, your own profile, and settings for how characters treat you (attitude, how many reply to you, whether they talk to each other, how often they post on their own).
+- **Main menu → Worlds**: pick a world or create one. A world has a description, rules, a set of characters, your own profile, and settings for how characters treat you (attitude, how many reply to you, whether they talk to each other, how often they post on their own).
 - **Characters**: reusable presets (name, handle, bio, personality, writing style, example squawks, avatar). Add them to any number of worlds.
 - **AI connections**: presets for DeepSeek, NVIDIA NIM, Google Gemini, Ollama, LM Studio, OpenAI, Anthropic Claude, OpenRouter, Groq, Mistral, xAI, Together, or any OpenAI-compatible server. Use **Fetch models** and **Test connection** to check it. Keys are encrypted with the Windows credential store and kept in a separate file.
 - **Images**: only you can upload images, and only when the active connection has **Model can see images** ticked. Characters only write text.
 - **Max AI squawks before waiting for you** (world settings): after that many AI squawks/DMs in a row, the world pauses until you post, reply, like, message or press **Continue**. 0 = no limit.
-- **Relationships**: on a character's profile, press **Change** to set how they relate to you (Friendly, Rivals, Loversâ€¦ or your own). Type just a name and the AI writes the description, or write it yourself. Custom relationships can be saved as presets.
+- **Relationships**: on a character's profile, press **Change** to set how they relate to you (Friendly, Rivals, Lovers… or your own). Type just a name and the AI writes the description, or write it yourself. Custom relationships can be saved as presets.
 - **Messages**: DM any character. Turn on **Can message you first** on their profile and they'll DM you on their own.
-- **Events** (âœ¦ in the nav or on a profile): an in-person scene with a character, built from what you recently did. Type what you do; when you end it, the character remembers a one-line summary in future squawks, DMs and events.
-- **NPCs** (world settings): random background accounts with world-themed usernames and no backstory. Their pictures come from **Main menu â†’ NPC avatars**, where you approve or decline the 50 bundled photos (Unsplash License; sources in `assets/avatars/credits.json`) or upload your own.
-- **Banners & icons**: upload a banner and icon for each world (World settings â†’ Banner & icon) and a banner for each character (character editor).
-- **Status, feelings and Log**: every time you squawk, reply or finish an event, one AI call decides how each involved character's feelings toward you change (0â€“100), their new status and a private thought. The status bar and feelings meter are on their profile; the **Log** page lists every change. Feelings and status feed back into how they write to you.
+- **Events** (✦ in the nav or on a profile): an in-person scene with a character, built from what you recently did. Type what you do; when you end it, the character remembers a one-line summary in future squawks, DMs and events.
+- **NPCs** (world settings): random background accounts with world-themed usernames and no backstory. Their pictures come from **Main menu → NPC avatars**, where you approve or decline the 50 bundled photos (Unsplash License; sources in `assets/avatars/credits.json`) or upload your own.
+- **Banners & icons**: upload a banner and icon for each world (World settings → Banner & icon) and a banner for each character (character editor).
+- **Status, feelings and Log**: every time you squawk, reply or finish an event, one AI call decides how each involved character's feelings toward you change (0–100), their new status and a private thought. The status bar and feelings meter are on their profile; the **Log** page lists every change. Feelings and status feed back into how they write to you.
 - **Human-sounding writing**: every AI request includes a rulebook (`src/js/rulebook.js`) paraphrased from Wikipedia's "Signs of AI writing" guide (no "delve"/"testament"/"pivotal", no em dashes, no assistant phrases, no tacked-on "-ing" commentary, and so on). The app also strips em dashes, curly quotes and Markdown from AI text, and trims squawks to 280 characters. Your own squawks are capped at 280 too.
 - **Feelings** run from -100% (hates you) through 0 (neutral) to +100% (adores you). Saves from before 1.3 are converted automatically.
-- **Difficulty** (Easy/Normal/Hard/Brutal) scales how much feelings and followers rise or fall; **Chaos** (1 Grounded â€¦ 5 Absurd) sets how realistic or absurd characters and events get. Both are in World settings and sent with every AI request.
+- **Difficulty** (Easy/Normal/Hard/Brutal) scales how much feelings and followers rise or fall; **Chaos** (1 Grounded … 5 Absurd) sets how realistic or absurd characters and events get. Both are in World settings and sent with every AI request.
 - **Stories**: characters post short full-screen stories after big moments (and now and then on their own). Tap a bubble at the top of Home; reply in the comments and they answer. Turn off in World settings.
-- **Events**: pick who it's with, then "Surprise me" or write your own scene. Regenerate the latest part and flip between versions with â€¹ â€º. In person, characters talk normally rather than in their posting style.
+- **Events**: pick who it's with, then "Surprise me" or write your own scene. Regenerate the latest part and flip between versions with ‹ ›. In person, characters talk normally rather than in their posting style.
 - **Generate with AI** in the character and world editors fills in the fields from an optional idea.
 - **Export / Import**: export a character, all characters, a world, or a world + its characters pack (`.squawk.json`) from the Characters and Worlds tabs; Import reads them back. On the phone, export opens the share sheet.
 - **Phone gestures**: swipe right to pull out the menu drawer, swipe left to close it, pull down on Home to make someone squawk.

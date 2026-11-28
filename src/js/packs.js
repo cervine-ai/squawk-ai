@@ -14,7 +14,7 @@ function exportCharacter(c) {
 function exportWorld(w) {
   return {
     name: w.name, description: w.description, rules: w.rules, color: w.color, banner: w.banner, icon: w.icon,
-    user: { name: w.user.name, handle: w.user.handle, bio: w.user.bio, avatar: w.user.avatar, color: w.user.color },
+    user: ((u) => ({ name: u.name, handle: u.handle, bio: u.bio, avatar: u.avatar, color: u.color }))(w.playAs ? w.selfUser || w.user : w.user),
     interaction: w.interaction, npcEnabled: w.npcEnabled, npcCount: w.npcCount,
     npcs: w.npcs.map(({ name, handle, avatar, color, followers, following }) => ({ name, handle, avatar, color, followers, following })),
     characterRefs: [...w.characterIds],

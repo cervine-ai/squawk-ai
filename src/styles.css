@@ -811,3 +811,19 @@ textarea { resize: vertical; line-height: 1.4; }
   .gen-btn .ic { display: none; }
   .gen-wrap small { text-align: center; }
 }
+
+/* play-as chooser */
+.play-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-top: 4px; }
+.play-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; text-align: left; }
+.play-card span { display: flex; flex-direction: column; min-width: 0; }
+.play-card small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.play-card:hover { background: var(--hover); }
+.play-card.on { border-color: var(--accent); background: rgba(76, 125, 255, 0.1); box-shadow: 0 0 0 1px var(--accent); }
+.play-note { margin: 0 0 12px !important; font-size: 14px; }
+.modal-body .play-grid { margin: 14px 0 6px; }
+@media (max-width: 700px) { .play-grid { grid-template-columns: 1fr; } }
+
+/* coloured "Start an event" button in World activity */
+.event-btn { background: linear-gradient(135deg, #7856ff, #f91880); color: #fff; border: 0; }
+.event-btn:hover:not(:disabled) { filter: brightness(1.1); box-shadow: 0 4px 18px rgba(249, 24, 128, 0.35); }
+.event-btn .ic { color: #fff; }

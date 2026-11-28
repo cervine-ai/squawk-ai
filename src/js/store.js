@@ -66,7 +66,7 @@ function newWorld(fields = {}) {
     user: { name: 'You', handle: 'you', bio: '', avatar: null, color: '#4c7dff', followers: 0 },
     interaction: defaultInteraction(),
     squawks: [], notifications: [], createdAt: Date.now(), lastOpened: 0,
-    npcEnabled: false, npcCount: 8, npcs: [],
+    npcEnabled: false, npcCount: 8, npcs: [], playAs: null, selfUser: null, askPlayAs: true,
     relationships: {}, autoDm: {}, dms: {}, events: [], aiSinceUser: 0, bonds: {}, log: [], banner: null, icon: null, stories: [],
     ...fields,
   };
@@ -139,6 +139,9 @@ function migrate(d) {
   d.customAvatars ??= [];
   for (const w of d.worlds) {
     w.npcEnabled ??= false;
+    w.playAs ??= null;
+    w.selfUser ??= null;
+    w.askPlayAs ??= true;
     w.npcCount ??= 8;
     w.npcs ??= [];
     w.relationships ??= {};
@@ -169,7 +172,7 @@ const getWorld = (id) => Store.data.worlds.find((w) => w.id === id);
 const getProvider = (id) => Store.data.providers.find((p) => p.id === id);
 const activeProvider = () => getProvider(Store.data.activeProviderId) || null;
 const canSeeImages = () => Boolean(activeProvider()?.vision);
-const worldChars = (w) => w.characterIds.map(getChar).filter(Boolean);
+const worldChars = (w) => w.characterIds.filter((id) => id !== w.playAs).map(getChar).filter(Boolean);
 const worldNpcs = (w) => (w.npcEnabled ? w.npcs : []);
 const worldActors = (w) => [...worldChars(w), ...worldNpcs(w)];
 // A character or NPC of this world, by id.
@@ -187,7 +190,7 @@ function ancestors(w, sq) {
 
 // Display info for the author of a squawk ('user' or a character id).
 function author(w, id) {
-  if (id === 'user') return { id: 'user', isUser: true, ...w.user, verified: false };
+  if (id === 'user') return { id: 'user', isUser: true, ...w.user, verified: Boolean(w.playAs && w.user.verified) };
   const c = getActor(w, id);
   if (c) return c;
   return { id, missing: true, name: 'Deleted account', handle: 'deleted', color: '#333639', verified: false };
@@ -232,7 +235,10 @@ function notify(w, type, actorId, squawkId) {
 function deleteCharacter(id) {
   const d = Store.data;
   d.characters = d.characters.filter((c) => c.id !== id);
-  for (const w of d.worlds) w.characterIds = w.characterIds.filter((x) => x !== id);
+  for (const w of d.worlds) {
+    if (w.playAs === id) setPlayAs(w, null);
+    w.characterIds = w.characterIds.filter((x) => x !== id);
+  }
   Store.save();
 }
 
@@ -311,4 +317,35 @@ function worldTone(w) {
   return `## Tone of this world
 Chaos (${c.label}): ${c.text}
 Difficulty (${d.label}): ${d.text}`;
+}
+
+// ---------- playing as a character ----------
+// w.user is always the identity you post with. Playing as a character copies that
+// character's identity into w.user (and keeps your own profile in w.selfUser).
+
+function playAsIdentity(c, followers) {
+  return { name: c.name, handle: c.handle, bio: c.bio || '', avatar: c.avatar || null, banner: c.banner || null, color: c.color,
+    persona: c.personality || '', verified: Boolean(c.verified), followers: followers ?? c.followers ?? 0 };
+}
+
+function setPlayAs(w, charId) {
+  charId = charId || null;
+  if (charId && !getChar(charId)) charId = null;
+  if (w.playAs === charId) return;
+  if (w.playAs) {
+    const old = getChar(w.playAs);
+    if (old) old.followers = w.user.followers; // followers earned while playing them stay with them
+  } else {
+    w.selfUser = { ...w.user };
+  }
+  w.playAs = charId;
+  w.user = charId ? playAsIdentity(getChar(charId)) : { ...(w.selfUser || w.user), persona: '', verified: false };
+}
+
+// Keep the copied identity up to date if the character was edited.
+function syncPlayAs(w) {
+  if (!w.playAs) return;
+  const c = getChar(w.playAs);
+  if (!c || !w.characterIds.includes(w.playAs)) { setPlayAs(w, null); return; }
+  w.user = playAsIdentity(c, w.user.followers);
 }

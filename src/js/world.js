@@ -29,7 +29,7 @@ ACTIONS['open'] = (el, e) => {
   nav({ view: 'thread', threadId: el.dataset.id });
 };
 ACTIONS['profile'] = (el) => {
-  const pid = el.dataset.pid;
+  const pid = el.dataset.pid === curWorld().playAs ? 'user' : el.dataset.pid; // the character you play is you here
   if (S.route.view === 'profile' && S.route.profileId === pid) return;
   nav({ view: 'profile', profileId: pid, ptab: 'squawks' });
 };
@@ -48,6 +48,7 @@ function renderWorld() {
   if (!w) return go({ screen: 'menu', tab: 'worlds' });
   if (S.enteredWorld !== w.id) {
     S.enteredWorld = w.id;
+    syncPlayAs(w);
     S.seenSq = new Set(w.squawks.map((s) => s.id));
     S.feedCutoff = Date.now();
     w.lastOpened = Date.now();
@@ -91,7 +92,6 @@ function navHTML(w) {
       ${item('log', I.log, 'Log', v === 'log', '<span class="badge" data-badge="log"></span>')}
       ${item('bookmarks', v === 'bookmarks' ? I.bookmarkFill : I.bookmark, 'Bookmarks', v === 'bookmarks')}
       <button class="nav-item ${isMe ? 'on' : ''}" data-act="profile" data-pid="user">${I.user}<span>Profile</span></button>
-      <button class="nav-item" data-act="event">${I.sparkle}<span>Event</span></button>
       <button class="nav-item" data-act="edit-world" data-id="${w.id}">${I.sliders}<span>World settings</span></button>
       <button class="nav-item" data-act="nav-menu">${I.grid}<span>Main menu</span></button>
     </nav>
@@ -355,7 +355,7 @@ function profileTopHTML(w, pid) {
     <div class="profile-row">
       <div class="profile-av">${avatarHTML(a, 134)}</div>
       <div class="profile-btns">${isUser
-        ? `<button class="btn outline" data-act="edit-profile">Edit profile</button>`
+        ? (w.playAs ? `<button class="btn outline" data-act="edit-char" data-id="${w.playAs}">Edit character</button>` : `<button class="btn outline" data-act="edit-profile">Edit profile</button>`)
         : isChar
           ? `<button class="icon-btn outline-ic" data-act="event-with" data-id="${a.id}" title="Start an event with ${esc(a.name)}">${I.sparkle}</button>
              <button class="icon-btn outline-ic" data-act="open-dm" data-id="${a.id}" title="Message">${I.mail}</button>
@@ -407,7 +407,7 @@ function sideHTML(w) {
         <select data-act-change="activity">${Object.entries(ACTIVITY).map(([k, v]) => `<option value="${k}" ${ix.activity === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
         <button class="btn primary sm" data-act="nudge" ${worldActors(w).length ? '' : 'disabled'}>${I.feather}<span>Let them squawk</span></button>
       </div>
-      <button class="btn ghost sm event-btn" data-act="event" ${chars.length ? '' : 'disabled'}>${I.sparkle}<span>Start an event</span></button>
+      <button class="btn sm event-btn" data-act="event" ${chars.length ? '' : 'disabled'}>${I.sparkle}<span>Start an event</span></button>
       ${status}
     </section>
     ${t.length ? `<section class="side-card"><h3>Trends in ${esc(w.name)}</h3>${t.map((x) => `<div class="trend" data-act="hashtag" data-tag="${esc(x.tag)}"><b>#${esc(x.tag)}</b><span class="muted">${x.n} squawk${x.n === 1 ? '' : 's'}</span></div>`).join('')}</section>` : ''}
@@ -697,7 +697,6 @@ function drawerHeadHTML(w) {
       <nav class="m-links">
         ${link('profile', I.user, 'Profile', 'data-pid="user"')}
         ${link('nav', I.bookmark, 'Bookmarks', 'data-view="bookmarks"')}
-        ${link('event', I.sparkle, 'Start an event')}
         ${link('edit-world', I.sliders, 'World settings', `data-id="${w.id}"`)}
         ${link('nav-menu', I.grid, 'Main menu · switch world')}
       </nav>

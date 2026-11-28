@@ -110,7 +110,13 @@ function connectionsTab() {
 }
 
 ACTIONS['menu-tab'] = (el) => go({ screen: 'menu', tab: el.dataset.tab });
-ACTIONS['enter-world'] = (el) => go({ screen: 'world', worldId: el.dataset.id, view: 'home' });
+ACTIONS['enter-world'] = (el) => {
+  const w = getWorld(el.dataset.id);
+  if (!w.askPlayAs || !w.characterIds.some((id) => getChar(id))) return go({ screen: 'world', worldId: w.id, view: 'home' });
+  S.enterPick = { worldId: w.id, playAs: w.playAs || null };
+  S.modalRedraw = drawEnterPicker;
+  drawEnterPicker();
+};
 ACTIONS['use-provider'] = (el) => { Store.data.activeProviderId = el.dataset.id; Store.save(); render(); };
 
 // ---------- shared editor bits ----------
@@ -181,7 +187,7 @@ function leaveEditor() {
 ACTIONS['new-world'] = () => {
   S.draft = newWorld({ name: '' });
   const last = [...Store.data.worlds].sort((a, b) => b.lastOpened - a.lastOpened)[0];
-  if (last) S.draft.user = { ...last.user };
+  if (last) S.draft.user = { ...(last.playAs ? last.selfUser || last.user : last.user), persona: '', verified: false }; // your own profile, not a borrowed character
   go({ screen: 'worldEdit', isNew: true, back: S.route });
 };
 
@@ -237,9 +243,13 @@ function worldEditHTML() {
 
     <section class="card-sec">
       <h2>You in this world</h2>
-      ${avatarPicker('user.avatar', d.user)}
+      <div class="field"><span>Play as</span>${playAsChooserHTML(d, 'draft-play-as')}</div>
+      ${d.playAs
+        ? `<p class="muted play-note">You'll post as <b>${esc(d.user.name)}</b> (@${esc(d.user.handle)}). The AI stops playing them, and everyone else treats you as them. Edit their profile in Characters.</p>`
+        : `${avatarPicker('user.avatar', d.user)}
       <div class="row2">${field('Display name', 'user.name', { max: 50 })}${field('Handle', 'user.handle', { placeholder: 'you', max: 20 })}</div>
-      ${field('Bio / who you are here', 'user.bio', { type: 'textarea', rows: 2, placeholder: 'Characters will know this about you.' })}
+      ${field('Bio / who you are here', 'user.bio', { type: 'textarea', rows: 2, placeholder: 'Characters will know this about you.' })}`}
+      ${checkbox('Ask who to play as when entering', 'askPlayAs', 'Shows the picker each time you open this world.')}
     </section>
 
     <section class="card-sec">
@@ -293,6 +303,7 @@ ACTIONS['toggle-char'] = (el) => {
   const ids = S.draft.characterIds;
   const i = ids.indexOf(el.dataset.id);
   if (i >= 0) ids.splice(i, 1); else ids.push(el.dataset.id);
+  if (S.draft.playAs && !ids.includes(S.draft.playAs)) setPlayAs(S.draft, null); // can't play someone who isn't here
   render();
 };
 
@@ -732,3 +743,46 @@ ACTIONS['gen-world'] = (el) => runGenerate(el, async () => {
   if (d.name.trim()) gen.name = d.name.trim(); // keep the name they chose
   return gen;
 });
+
+// ---------- play-as chooser (world editor + enter picker) ----------
+
+// Cards for "Yourself" and each character in the world; act = the action that picks one.
+function playAsChooserHTML(w, act, selected = w.playAs || null) {
+  const self = w.playAs ? (w.selfUser || { name: 'You', handle: 'you', color: '#4c7dff' }) : w.user;
+  const card = (id, who, sub) => `
+    <button class="play-card ${selected === id ? 'on' : ''}" data-act="${act}" data-id="${id || ''}">
+      ${avatarHTML(who, 44)}<span><b>${esc(who.name)}</b><small>${esc(sub)}</small></span>
+    </button>`;
+  const chars = w.characterIds.map(getChar).filter(Boolean);
+  return `<div class="play-grid">
+    ${card(null, self, 'Yourself · @' + (self.handle || 'you'))}
+    ${chars.map((c) => card(c.id, c, '@' + c.handle)).join('')}
+  </div>`;
+}
+
+ACTIONS['draft-play-as'] = (el) => { setPlayAs(S.draft, el.dataset.id || null); render(); };
+
+function drawEnterPicker() {
+  const w = getWorld(S.enterPick.worldId);
+  const html = `
+    <div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>Who are you playing as?</h2></div>
+    <div class="modal-body">
+      <p class="muted">Entering <b>${esc(w.name)}</b>. Play as yourself, or take over one of its characters: you post as them and the AI stops playing them.</p>
+      ${playAsChooserHTML(w, 'enter-pick', S.enterPick.playAs)}
+      <label class="check"><input type="checkbox" id="enter-dont-ask"><span><b>Don't ask again for this world</b><small>You can change it in World settings.</small></span></label>
+    </div>
+    <div class="modal-foot"><span class="grow"></span><button class="btn primary" data-act="enter-go">Enter world</button></div>`;
+  if ($('#modal-root .modal')) $('#modal-root .modal').innerHTML = html;
+  else openModal(html, { onClose: () => { S.modalRedraw = null; } });
+}
+
+ACTIONS['enter-pick'] = (el) => { S.enterPick.playAs = el.dataset.id || null; drawEnterPicker(); };
+
+ACTIONS['enter-go'] = () => {
+  const w = getWorld(S.enterPick.worldId);
+  if ($('#enter-dont-ask')?.checked) w.askPlayAs = false;
+  setPlayAs(w, S.enterPick.playAs);
+  Store.save();
+  closeModal();
+  go({ screen: 'world', worldId: w.id, view: 'home' });
+};

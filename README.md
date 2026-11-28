@@ -19,7 +19,7 @@ npm run dist
 
 ## Android app
 
-The ready-made debug APK is `dist\Squawk AI 1.3.2 (Android).apk`. Copy it to your phone and open it (Android will ask you to allow installs from that app). iPhone builds need a Mac.
+The ready-made debug APK is `dist\Squawk AI 1.4.0 (Android).apk`. Copy it to your phone and open it (Android will ask you to allow installs from that app). iPhone builds need a Mac.
 
 Rebuild after changing the code (uses the JDK and Android SDK installed in `%LOCALAPPDATA%\squawk-build`):
 
@@ -32,13 +32,14 @@ The APK lands in `android\app\build\outputs\apk\debug\app-debug.apk`. The phone 
 ## How it works
 
 - **Main menu → Worlds**: pick a world or create one. A world has a description, rules, a set of characters, your own profile, and settings for how characters treat you (attitude, how many reply to you, whether they talk to each other, how often they post on their own).
+- **Play as**: in each world, play as yourself or take over one of its characters (picked when you enter, or in World settings). You post as them, the AI stops playing them, and everyone else treats you as them. Switching back restores your own profile.
 - **Characters**: reusable presets (name, handle, bio, personality, writing style, example squawks, avatar). Add them to any number of worlds.
 - **AI connections**: presets for DeepSeek, NVIDIA NIM, Google Gemini, Ollama, LM Studio, OpenAI, Anthropic Claude, OpenRouter, Groq, Mistral, xAI, Together, or any OpenAI-compatible server. Use **Fetch models** and **Test connection** to check it. Keys are encrypted with the Windows credential store and kept in a separate file.
 - **Images**: only you can upload images, and only when the active connection has **Model can see images** ticked. Characters only write text.
 - **Max AI squawks before waiting for you** (world settings): after that many AI squawks/DMs in a row, the world pauses until you post, reply, like, message or press **Continue**. 0 = no limit.
 - **Relationships**: on a character's profile, press **Change** to set how they relate to you (Friendly, Rivals, Lovers… or your own). Type just a name and the AI writes the description, or write it yourself. Custom relationships can be saved as presets.
 - **Messages**: DM any character. Turn on **Can message you first** on their profile and they'll DM you on their own.
-- **Events** (✦ in the nav or on a profile): an in-person scene with a character, built from what you recently did. Type what you do; when you end it, the character remembers a one-line summary in future squawks, DMs and events.
+- **Events** (Start an event in World activity, or ✦ on a profile): an in-person scene with a character, built from what you recently did. Type what you do; when you end it, the character remembers a one-line summary in future squawks, DMs and events.
 - **NPCs** (world settings): random background accounts with world-themed usernames and no backstory. Their pictures come from **Main menu → NPC avatars**, where you approve or decline the 50 bundled photos (Unsplash License; sources in `assets/avatars/credits.json`) or upload your own.
 - **Banners & icons**: upload a banner and icon for each world (World settings → Banner & icon) and a banner for each character (character editor).
 - **Status, feelings and Log**: every time you squawk, reply or finish an event, one AI call decides how each involved character's feelings toward you change (0–100), their new status and a private thought. The status bar and feelings meter are on their profile; the **Log** page lists every change. Feelings and status feed back into how they write to you.

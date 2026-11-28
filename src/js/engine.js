@@ -118,7 +118,7 @@ const Engine = (() => {
     const accounts = [
       ...others.map((o) => `- ${o.name} (@${o.handle})${o.bio ? ': ' + o.bio : ''}`),
       npcs.length && `- plus ${npcs.length} ordinary residents, e.g. ${npcs.slice(0, 4).map((n) => '@' + n.handle).join(', ')}`,
-      `- ${u.name} (@${u.handle}) — the user${u.bio ? ': ' + u.bio : ''}`,
+      `- ${u.name} (@${u.handle}) — the user${u.bio ? ': ' + u.bio : ''}${u.persona ? `. The user is playing this character: ${u.persona}` : ''}`,
     ].filter(Boolean).join('\n');
     const rules = mode === 'story'
       ? `## Output rules\n- You are posting a short STORY (full-screen text on a coloured background, gone in 24 hours), not a squawk.\n- Follow the exact output format you are given. Story text: max 110 characters, punchy, in your own voice.\n- Never say you are an AI or that this is roleplay.`
@@ -400,7 +400,7 @@ const Engine = (() => {
     return [
       `You are the narrator of an interactive story set in the world "${w.name}". ${w.description || ''}`,
       w.rules?.trim() && `World rules:\n${w.rules.trim()}`,
-      `The player is ${u.name} (@${u.handle})${u.bio ? ' — ' + u.bio : ''}. Address the player as "you". You control ${c.name} and everyone else, but never decide the player's actions, words or feelings beyond what they tell you.`,
+      `The player is ${u.name} (@${u.handle})${u.bio ? ' — ' + u.bio : ''}.${u.persona ? ` They are playing this character, so treat them as ${u.name}: ${u.persona}` : ''} Address the player as "you". You control ${c.name} and everyone else, but never decide the player's actions, words or feelings beyond what they tell you.`,
       `## ${c.name}\nName: ${c.name}\n${c.bio ? `Bio: ${c.bio}\n` : ''}${c.personality ? `Personality & background:\n${c.personality}` : ''}`,
       rel && `## ${c.name}'s relationship with the player: ${rel.name}\n${rel.description || ''}`,
       `## ${c.name}'s feelings toward the player: ${fmtAffinity(bondOf(w, c.id).affinity)} (${feelingLabel(bondOf(w, c.id).affinity)}) on a -100% to +100% scale.`,

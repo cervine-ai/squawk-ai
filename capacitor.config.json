@@ -1,0 +1,11 @@
+{
+  "appId": "ai.squawk.mobile",
+  "appName": "Squawk AI",
+  "webDir": "www",
+  "backgroundColor": "#000000",
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

@@ -1,0 +1,734 @@
+// Main menu (worlds, characters, AI connections) and the three editors.
+
+function menuHTML() {
+  const tab = S.route.tab || 'worlds';
+  const p = activeProvider();
+  const tabs = [['worlds', I.globe, 'Worlds'], ['characters', I.user, 'Characters'], ['avatars', I.image, 'NPC avatars'], ['connections', I.plug, 'AI connections']];
+  const body = tab === 'characters' ? charactersTab() : tab === 'connections' ? connectionsTab() : tab === 'avatars' ? avatarsTab() : worldsTab();
+  return `
+  <div class="menu">
+    <aside class="menu-side">
+      <div class="brand"><img src="../assets/icon.png" alt=""><div><b>Squawk AI</b><span>worlds full of voices</span></div></div>
+      <nav>${tabs.map(([id, icon, label]) => `<button class="menu-tab ${tab === id ? 'on' : ''}" data-act="menu-tab" data-tab="${id}">${icon}<span>${label}</span></button>`).join('')}</nav>
+      <div class="menu-status ${p ? 'ok' : 'warn'}" data-act="menu-tab" data-tab="connections">
+        <span class="dot-status"></span>
+        <div>${p ? `<b>${esc(p.name)}</b><span>${esc(p.model || 'no model')}${p.vision ? ' · sees images' : ''}</span>` : '<b>No AI connected</b><span>Add a connection to start</span>'}</div>
+      </div>
+    </aside>
+    <main class="menu-main">${body}</main>
+  </div>`;
+}
+
+function worldsTab() {
+  const worlds = [...Store.data.worlds].sort((a, b) => (b.lastOpened || b.createdAt) - (a.lastOpened || a.createdAt));
+  const cards = worlds.map((w) => {
+    const chars = worldChars(w);
+    return `
+    <div class="world-card" data-act="enter-world" data-id="${w.id}">
+      <div class="world-banner" style="--c:${esc(w.color)}">${w.banner ? `<img src="${w.banner}" alt="">` : ''}</div>
+      <div class="world-card-icon">${worldIconHTML(w, 56)}</div>
+      <div class="world-info">
+        <h3>${esc(w.name)}</h3>
+        <p>${esc(w.description || 'No description yet.')}</p>
+        <div class="world-meta">
+          <div class="stack">${chars.slice(0, 6).map((c) => avatarHTML(c, 26)).join('')}</div>
+          <span>${chars.length} character${chars.length === 1 ? '' : 's'} · ${fmtCount(w.squawks.length)} squawks</span>
+        </div>
+      </div>
+      <div class="world-actions">
+        <button class="btn primary sm" data-act="enter-world" data-id="${w.id}">Enter</button>
+        <button class="btn ghost sm" data-act="edit-world" data-id="${w.id}">Edit</button>
+        <button class="btn ghost sm" data-act="world-export" data-id="${w.id}" title="Export">${I.share}<span>Export</span></button>
+      </div>
+    </div>`;
+  }).join('');
+  return `
+    <header class="menu-head">
+      <div><h1>Choose a world</h1><p>Each world has its own characters, rules and timeline.</p></div>
+      <div class="head-btns">
+        <button class="btn ghost" data-act="import-pack">${I.plus}<span>Import</span></button>
+        <button class="btn primary" data-act="new-world">${I.plus}<span>Create world</span></button>
+      </div>
+    </header>
+    ${!activeProvider() ? `<div class="notice">${I.plug}<div><b>Connect an AI first.</b> Characters need an AI connection (DeepSeek, Gemini, NVIDIA, Ollama…) to squawk. <a data-act="menu-tab" data-tab="connections">Set one up →</a></div></div>` : ''}
+    <div class="world-grid">${cards || '<div class="empty">No worlds yet. Create one to get started.</div>'}</div>`;
+}
+
+function charactersTab() {
+  const cards = Store.data.characters.map((c) => `
+    <div class="char-card" data-act="edit-char" data-id="${c.id}">
+      ${avatarHTML(c, 56)}
+      <div class="char-info">
+        <div class="char-name">${nameHTML(c)}</div>
+        <div class="muted">@${esc(c.handle)}</div>
+        <p>${esc(c.bio || c.personality || 'No bio.')}</p>
+      </div>
+      <button class="icon-btn card-export" data-act="export-char" data-id="${c.id}" title="Export ${esc(c.name)}">${I.share}</button>
+    </div>`).join('');
+  return `
+    <header class="menu-head">
+      <div><h1>Characters</h1><p>Presets you can drop into any world.</p></div>
+      <div class="head-btns">
+        <button class="btn ghost" data-act="import-pack">${I.plus}<span>Import</span></button>
+        <button class="btn ghost" data-act="export-all-chars" ${Store.data.characters.length ? '' : 'disabled'}>${I.share}<span>Export all</span></button>
+        <button class="btn primary" data-act="new-char">${I.plus}<span>New character</span></button>
+      </div>
+    </header>
+    <div class="char-grid">${cards || '<div class="empty">No characters yet.</div>'}</div>`;
+}
+
+function connectionsTab() {
+  const list = Store.data.providers.map((p) => {
+    const on = p.id === Store.data.activeProviderId;
+    const preset = PROVIDER_PRESETS.find((x) => x.id === p.preset);
+    const keyNote = S.keyStatus[p.id] ? 'key saved' : preset?.needsKey === false ? 'no key needed' : 'no key';
+    return `
+    <div class="conn ${on ? 'on' : ''}">
+      <button class="radio ${on ? 'on' : ''}" data-act="use-provider" data-id="${p.id}" title="Use this connection"></button>
+      <div class="conn-info" data-act="edit-provider" data-id="${p.id}">
+        <b>${esc(p.name)}</b>
+        <span>${esc(p.model || 'no model')} · ${esc(keyNote)}${p.vision ? ' · <em>sees images</em>' : ''}</span>
+      </div>
+      ${on ? '<span class="pill">Active</span>' : ''}
+      <button class="btn ghost sm" data-act="edit-provider" data-id="${p.id}">Edit</button>
+    </div>`;
+  }).join('');
+  return `
+    <header class="menu-head">
+      <div><h1>AI connections</h1><p>The active connection powers every character. Keys are stored encrypted on this PC.</p></div>
+      <button class="btn primary" data-act="new-provider">${I.plus}<span>Add connection</span></button>
+    </header>
+    <div class="conn-list">${list || '<div class="empty">No connections yet. Add DeepSeek, NVIDIA, Gemini, Ollama, OpenAI, Claude, OpenRouter, Groq or any OpenAI-compatible server.</div>'}</div>
+    <div class="hint-box">
+      <b>Tips</b>
+      <ul>
+        <li><b>Ollama</b> runs models on your PC for free — install it, run <code>ollama pull llama3.2</code>, then add the Ollama preset (no key needed).</li>
+        <li>Image uploads only appear when the active connection's <b>“Model can see images”</b> box is ticked (e.g. Gemini, GPT-4o, Claude, Llama 3.2 Vision, Gemma 3).</li>
+        <li>Characters only ever write text — they can't create images.</li>
+      </ul>
+    </div>`;
+}
+
+ACTIONS['menu-tab'] = (el) => go({ screen: 'menu', tab: el.dataset.tab });
+ACTIONS['enter-world'] = (el) => go({ screen: 'world', worldId: el.dataset.id, view: 'home' });
+ACTIONS['use-provider'] = (el) => { Store.data.activeProviderId = el.dataset.id; Store.save(); render(); };
+
+// ---------- shared editor bits ----------
+
+function field(label, path, { type = 'text', placeholder = '', hint = '', rows = 3, max } = {}) {
+  const v = getPath(S.draft, path) ?? '';
+  const input = type === 'textarea'
+    ? `<textarea data-bind="${path}" rows="${rows}" placeholder="${esc(placeholder)}"${max ? ` maxlength="${max}"` : ''}>${esc(v)}</textarea>`
+    : `<input type="${type}" data-bind="${path}" value="${esc(v)}" placeholder="${esc(placeholder)}"${max ? ` maxlength="${max}"` : ''}>`;
+  return `<label class="field"><span>${label}</span>${input}${hint ? `<small>${hint}</small>` : ''}</label>`;
+}
+
+function checkbox(label, path, hint = '') {
+  return `<label class="check"><input type="checkbox" data-bind="${path}" ${getPath(S.draft, path) ? 'checked' : ''}><span><b>${label}</b>${hint ? `<small>${hint}</small>` : ''}</span></label>`;
+}
+
+function avatarPicker(path, who) {
+  return `
+    <div class="avatar-pick">
+      ${avatarHTML(who, 72)}
+      <div>
+        <button class="btn ghost sm" data-act="pick-avatar" data-path="${path}">${I.image}<span>Upload picture</span></button>
+        ${getPath(S.draft, path) ? `<button class="btn ghost sm" data-act="clear-avatar" data-path="${path}">Remove</button>` : ''}
+        <div class="swatches">${PALETTE.map((c) => `<button class="swatch ${who.color === c ? 'on' : ''}" style="background:${c}" data-act="set-color" data-path="${path.replace(/avatar$/, 'color')}" data-color="${c}"></button>`).join('')}</div>
+      </div>
+    </div>`;
+}
+
+function editorShell(title, body, footer) {
+  return `
+  <div class="editor">
+    <header class="editor-head">
+      <button class="icon-btn" data-act="editor-cancel" title="Back">${I.back}</button>
+      <h1>${title}</h1>
+    </header>
+    <div class="editor-body">${body}</div>
+    <footer class="editor-foot">${footer}</footer>
+  </div>`;
+}
+
+ACTIONS['pick-avatar'] = async (el) => {
+  const file = await pickFile();
+  if (!file) return;
+  try {
+    setPath(S.draft, el.dataset.path, await readImage(file, 400, true));
+    redraw();
+  } catch (err) { toast(err.message, 'error'); }
+};
+ACTIONS['clear-avatar'] = (el) => { setPath(S.draft, el.dataset.path, null); redraw(); };
+ACTIONS['set-color'] = (el) => { setPath(S.draft, el.dataset.path, el.dataset.color); redraw(); };
+ACTIONS['editor-cancel'] = () => {
+  // A key saved while testing an unsaved new connection would otherwise be orphaned.
+  if (S.route.screen === 'providerEdit' && S.route.isNew && S.keyStatus[S.draft.id]) {
+    window.squawk.setKey(S.draft.id, '');
+    S.keyStatus[S.draft.id] = false;
+  }
+  leaveEditor();
+};
+
+function leaveEditor() {
+  const back = S.route.back || { screen: 'menu', tab: 'worlds' };
+  S.draft = S.route.parentDraft || null;
+  go(back);
+}
+
+// ---------- world editor ----------
+
+ACTIONS['new-world'] = () => {
+  S.draft = newWorld({ name: '' });
+  const last = [...Store.data.worlds].sort((a, b) => b.lastOpened - a.lastOpened)[0];
+  if (last) S.draft.user = { ...last.user };
+  go({ screen: 'worldEdit', isNew: true, back: S.route });
+};
+
+ACTIONS['edit-world'] = (el) => {
+  const w = getWorld(el.dataset.id);
+  S.draft = structuredClone({ ...w, squawks: undefined, notifications: undefined, dms: undefined, events: undefined, log: undefined });
+  go({ screen: 'worldEdit', back: S.route.screen === 'world' ? S.route : { screen: 'menu', tab: 'worlds' } });
+};
+
+function worldEditHTML() {
+  const d = S.draft;
+  const ix = d.interaction;
+  const chars = Store.data.characters;
+  const charGrid = chars.map((c) => {
+    const on = d.characterIds.includes(c.id);
+    return `<button class="pick-char ${on ? 'on' : ''}" data-act="toggle-char" data-id="${c.id}">
+      ${avatarHTML(c, 40)}<div><div class="char-name">${nameHTML(c)}</div><div class="muted">@${esc(c.handle)}</div></div>
+      <span class="tick">${on ? I.check : ''}</span></button>`;
+  }).join('');
+  const attitudes = [...Object.keys(ATTITUDES), 'custom'].map((k) =>
+    `<button class="chip ${ix.attitude === k ? 'on' : ''}" data-act="attitude" data-k="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('');
+
+  const body = `
+    <section class="card-sec">
+      <h2>World</h2>
+      ${field('Name', 'name', { placeholder: 'e.g. Neo-Tokyo 2099', max: 60 })}
+      ${field('Description', 'description', { type: 'textarea', rows: 4, placeholder: 'What is this world? Setting, era, what is going on…' })}
+      ${field('World rules', 'rules', { type: 'textarea', rows: 4, placeholder: 'Rules every character must follow. One per line.\ne.g. Magic is real but illegal.\nNobody knows the user is a time traveller.', hint: 'Sent to the AI with every squawk.' })}
+      <div class="gen-wrap">
+        <button class="btn ghost sm gen-btn" data-act="gen-world">${I.sparkle}<span>Generate with AI</span></button>
+        <small class="muted">Fills in the description and rules from the name and description you've written so far.</small>
+      </div>
+    </section>
+
+    <section class="card-sec">
+      <h2>Banner & icon</h2>
+      ${bannerPicker('banner', d)}
+      <div class="avatar-pick">
+        ${worldIconHTML({ ...d, icon: d.icon }, 72)}
+        <div>
+          <button class="btn ghost sm" data-act="pick-icon" data-path="icon">${I.image}<span>Upload icon</span></button>
+          ${d.icon ? `<button class="btn ghost sm" data-act="clear-avatar" data-path="icon">Remove</button>` : ''}
+          <div class="swatches">${PALETTE.map((c) => `<button class="swatch ${d.color === c ? 'on' : ''}" style="background:${c}" data-act="set-color" data-path="color" data-color="${c}" title="Fallback colour"></button>`).join('')}</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card-sec">
+      <div class="sec-head"><h2>Characters in this world</h2><button class="btn ghost sm" data-act="new-char-from-world">${I.plus}<span>New character</span></button></div>
+      <p class="muted">${d.characterIds.length} selected</p>
+      <div class="pick-grid">${charGrid || '<div class="empty">No characters yet — create one.</div>'}</div>
+    </section>
+
+    <section class="card-sec">
+      <h2>You in this world</h2>
+      ${avatarPicker('user.avatar', d.user)}
+      <div class="row2">${field('Display name', 'user.name', { max: 50 })}${field('Handle', 'user.handle', { placeholder: 'you', max: 20 })}</div>
+      ${field('Bio / who you are here', 'user.bio', { type: 'textarea', rows: 2, placeholder: 'Characters will know this about you.' })}
+    </section>
+
+    <section class="card-sec">
+      <h2>How characters interact with you</h2>
+      <div class="field"><span>Attitude towards you</span><div class="chips">${attitudes}</div></div>
+      ${field('Attitude details', 'interaction.attitudeText', { type: 'textarea', rows: 3, placeholder: 'Describe how characters treat you…' })}
+      <div class="row2">
+        ${field('Min replies to your squawks', 'interaction.replyMin', { type: 'number' })}
+        ${field('Max replies to your squawks', 'interaction.replyMax', { type: 'number' })}
+      </div>
+      <label class="field"><span>Background activity</span>
+        <select data-bind="interaction.activity">${Object.entries(ACTIVITY).map(([k, v]) => `<option value="${k}" ${ix.activity === k ? 'selected' : ''}>${v.label}${v.ms ? ` — about every ${Math.round(v.ms / 1000)}s` : ' — only when you post'}</option>`).join('')}</select>
+        <small>How often characters squawk on their own while the world is open. Uses API calls.</small>
+      </label>
+      ${checkbox('Characters talk to each other', 'interaction.aiToAi', 'They reply to and mention each other, not just you.')}
+      ${checkbox('Characters may mention you unprompted', 'interaction.mentionUser', 'Your notifications will light up with @mentions.')}
+      <div class="row2">
+        <label class="field"><span>Difficulty</span>
+          <select data-bind="interaction.difficulty">${Object.entries(DIFFICULTY).map(([k, v]) => `<option value="${k}" ${ix.difficulty === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+          <small>${esc(difficultyOf(d).text)} Affects how fast you gain followers and how hard bad moves hit.</small>
+        </label>
+        <label class="field"><span>Chaos</span>
+          <select data-bind="interaction.chaos">${Object.entries(CHAOS).map(([k, v]) => `<option value="${k}" ${String(ix.chaos) === k ? 'selected' : ''}>${k} · ${v.label}</option>`).join('')}</select>
+          <small>${esc(chaosOf(d).text)}</small>
+        </label>
+      </div>
+      ${checkbox('Stories', 'interaction.stories', 'Characters post short TikTok-style stories after big moments. You can comment on them.')}
+      ${field('Max AI squawks before waiting for you', 'interaction.maxAiSquawks', { type: 'number', hint: 'After this many AI squawks and DMs in a row, the world pauses until you post, reply, like, message or press Continue. 0 = no limit.' })}
+    </section>
+
+    <section class="card-sec">
+      <h2>NPCs</h2>
+      ${checkbox('Fill the world with NPCs', 'npcEnabled', 'Random background accounts you didn\'t make. No backstory; generic usernames themed on this world (e.g. a crow world gets squabbler1923, crowconnie). They post and reply too.')}
+      ${field('Number of NPCs', 'npcCount', { type: 'number', hint: '1–40. Their pictures come from Main menu → NPC avatars (declined pictures are never used).' })}
+      ${d.npcs.length
+        ? `<div class="npc-chips">${d.npcs.map((n) => `<span class="npc-chip">${avatarHTML(n, 24)}<span>@${esc(n.handle)}</span><button class="chip-x" data-act="npc-remove" data-id="${n.id}" title="Remove">×</button></span>`).join('')}</div>
+           <button class="btn ghost sm" data-act="npc-reroll">${I.refresh}<span>Replace all NPCs</span></button>`
+        : `<p class="muted">NPCs are created when you save, if enabled.</p>`}
+    </section>`;
+
+  const footer = `
+    ${S.route.isNew ? '' : `<button class="btn danger-ghost" data-act="delete-world">${I.trash}<span>Delete world</span></button>
+    <button class="btn ghost" data-act="clear-timeline">Clear timeline</button>`}
+    <span class="grow"></span>
+    <button class="btn ghost" data-act="editor-cancel">Cancel</button>
+    <button class="btn primary" data-act="save-world">${S.route.isNew ? 'Create world' : 'Save'}</button>`;
+  return editorShell(S.route.isNew ? 'Create world' : 'Edit world', body, footer);
+}
+
+ACTIONS['toggle-char'] = (el) => {
+  const ids = S.draft.characterIds;
+  const i = ids.indexOf(el.dataset.id);
+  if (i >= 0) ids.splice(i, 1); else ids.push(el.dataset.id);
+  render();
+};
+
+ACTIONS['attitude'] = (el) => {
+  const k = el.dataset.k;
+  S.draft.interaction.attitude = k;
+  if (k !== 'custom') S.draft.interaction.attitudeText = ATTITUDES[k];
+  render();
+};
+
+ACTIONS['new-char-from-world'] = () => {
+  const worldDraft = S.draft;
+  S.draft = newCharacter();
+  go({ screen: 'charEdit', isNew: true, back: S.route, parentDraft: worldDraft });
+};
+
+ACTIONS['save-world'] = () => {
+  const d = S.draft;
+  d.name = d.name.trim();
+  d.user.handle = cleanHandle(d.user.handle);
+  d.user.name = d.user.name.trim() || 'You';
+  if (!d.name) return toast('Give your world a name.', 'error');
+  if (!d.user.handle) return toast('Pick a handle for yourself (letters, numbers, _).', 'error');
+  if (worldChars(d).some((c) => c.handle.toLowerCase() === d.user.handle.toLowerCase())) return toast(`@${d.user.handle} is already a character's handle in this world.`, 'error');
+  const ix = d.interaction;
+  ix.replyMin = clamp(parseInt(ix.replyMin, 10) || 0, 0, 10);
+  ix.replyMax = clamp(parseInt(ix.replyMax, 10) || 0, ix.replyMin, 10);
+  ix.maxAiSquawks = clamp(parseInt(ix.maxAiSquawks, 10) || 0, 0, 500);
+  ix.chaos = clamp(parseInt(ix.chaos, 10) || 3, 1, 5);
+  if (!DIFFICULTY[ix.difficulty]) ix.difficulty = 'normal';
+  d.npcCount = clamp(parseInt(d.npcCount, 10) || 0, 0, 40);
+
+  let w = getWorld(d.id);
+  if (w) {
+    // Keep things that change outside this editor (timeline, DMs, events, profile settings).
+    const { squawks, notifications, lastOpened, dms, events, relationships, autoDm, aiSinceUser, bonds, log } = w;
+    Object.assign(w, d, { squawks, notifications, lastOpened, dms, events, relationships, autoDm, aiSinceUser, bonds, log });
+  } else {
+    w = { ...d, squawks: [], notifications: [], dms: {}, events: [], log: [], bonds: {} };
+    Store.data.worlds.push(w);
+  }
+  Store.save();
+  Engine.ensureNpcs(w.id);
+  S.draft = null;
+  toast(S.route.isNew ? 'World created' : 'World saved', 'ok');
+  if (S.route.isNew) go({ screen: 'world', worldId: w.id, view: 'home' });
+  else go(S.route.back);
+};
+
+ACTIONS['delete-world'] = async () => {
+  const w = getWorld(S.draft.id);
+  if (!w || !(await confirmBox(`Delete “${w.name}” and all ${w.squawks.length} of its squawks? This can't be undone. Your characters are kept.`))) return;
+  Store.data.worlds = Store.data.worlds.filter((x) => x.id !== w.id);
+  Store.save();
+  S.draft = null;
+  go({ screen: 'menu', tab: 'worlds' });
+};
+
+ACTIONS['clear-timeline'] = async () => {
+  const w = getWorld(S.draft.id);
+  if (!w || !(await confirmBox(`Delete all ${w.squawks.length} squawks and notifications in “${w.name}”? This can't be undone.`))) return;
+  w.squawks = [];
+  w.notifications = [];
+  Store.save();
+  toast('Timeline cleared', 'ok');
+};
+
+// ---------- character editor ----------
+
+ACTIONS['new-char'] = () => { S.draft = newCharacter(); go({ screen: 'charEdit', isNew: true, back: S.route }); };
+ACTIONS['edit-char'] = (el) => {
+  S.draft = structuredClone(getChar(el.dataset.id));
+  go({ screen: 'charEdit', back: S.route.screen === 'world' ? S.route : { screen: 'menu', tab: 'characters' } });
+};
+
+function charEditHTML() {
+  const d = S.draft;
+  const used = Store.data.worlds.filter((w) => w.characterIds.includes(d.id)).map((w) => w.name);
+  const body = `
+    <section class="card-sec">
+      <h2>Profile</h2>
+      ${avatarPicker('avatar', d)}
+      ${bannerPicker('banner', d)}
+      <div class="row2">${field('Display name', 'name', { placeholder: 'e.g. Captain Nova', max: 50 })}${field('Handle', 'handle', { placeholder: 'captain_nova', max: 20, hint: 'Letters, numbers and _ only.' })}</div>
+      ${field('Bio', 'bio', { type: 'textarea', rows: 2, placeholder: 'Shown on their profile.', max: 200 })}
+      <div class="row2">${field('Followers', 'followers', { type: 'number' })}${field('Following', 'following', { type: 'number' })}</div>
+      ${checkbox('Verified badge', 'verified', 'Famous accounts get a badge and bigger like counts.')}
+    </section>
+    <section class="card-sec">
+      <h2>Personality</h2>
+      ${field('Personality & backstory', 'personality', { type: 'textarea', rows: 5, placeholder: 'Who are they? What do they care about, love, hate? Relationships with other characters?' })}
+      ${field('Writing style', 'style', { type: 'textarea', rows: 2, placeholder: 'e.g. all lowercase, sarcastic, lots of emojis, formal, uses old-timey slang…' })}
+      ${field('Example squawks (optional)', 'examples', { type: 'textarea', rows: 3, placeholder: 'A few sample posts, one per line, to nail their voice.' })}
+      <div class="gen-wrap">
+        <button class="btn ghost sm gen-btn" data-act="gen-char">${I.sparkle}<span>Generate with AI</span></button>
+        <small class="muted">Fills in the rest from the name, bio and personality you've written so far.</small>
+      </div>
+    </section>
+    ${used.length ? `<p class="muted pad">In worlds: ${used.map(esc).join(', ')}</p>` : ''}`;
+  const footer = `
+    ${S.route.isNew ? '' : `<button class="btn danger-ghost" data-act="delete-char">${I.trash}<span>Delete character</span></button>`}
+    <span class="grow"></span>
+    <button class="btn ghost" data-act="editor-cancel">Cancel</button>
+    <button class="btn primary" data-act="save-char">${S.route.isNew ? 'Create character' : 'Save'}</button>`;
+  return editorShell(S.route.isNew ? 'New character' : 'Edit character', body, footer);
+}
+
+ACTIONS['save-char'] = () => {
+  const d = S.draft;
+  d.name = d.name.trim();
+  d.handle = cleanHandle(d.handle) || handleFromName(d.name);
+  if (!d.name) return toast('Give your character a name.', 'error');
+  if (Store.data.characters.some((c) => c.id !== d.id && c.handle.toLowerCase() === d.handle.toLowerCase())) return toast(`@${d.handle} is taken by another character.`, 'error');
+  d.followers = clamp(parseInt(d.followers, 10) || 0, 0, 2e9);
+  d.following = clamp(parseInt(d.following, 10) || 0, 0, 2e9);
+  const existing = getChar(d.id);
+  if (existing) Object.assign(existing, d); else Store.data.characters.push(d);
+  Store.save();
+  toast(S.route.isNew ? 'Character created' : 'Character saved', 'ok');
+  const parent = S.route.parentDraft;
+  if (parent && !parent.characterIds.includes(d.id)) parent.characterIds.push(d.id);
+  leaveEditor();
+};
+
+ACTIONS['delete-char'] = async () => {
+  const c = getChar(S.draft.id);
+  if (!c || !(await confirmBox(`Delete ${c.name}? They'll be removed from every world; their old squawks will show as “Deleted character”.`))) return;
+  deleteCharacter(c.id);
+  S.draft = null;
+  const back = S.route.back;
+  go(back?.screen === 'world' && back.profileId === c.id ? { ...back, view: 'home' } : back || { screen: 'menu', tab: 'characters' });
+};
+
+// ---------- connection editor ----------
+
+ACTIONS['new-provider'] = () => {
+  const pr = PROVIDER_PRESETS[0];
+  S.draft = { id: uid(), preset: pr.id, name: pr.name, type: pr.type, baseUrl: pr.baseUrl, model: pr.model, vision: pr.vision, temperature: 0.9, newKey: '' };
+  go({ screen: 'providerEdit', isNew: true, back: { screen: 'menu', tab: 'connections' } });
+};
+ACTIONS['edit-provider'] = (el) => {
+  S.draft = { ...structuredClone(getProvider(el.dataset.id)), newKey: '' };
+  go({ screen: 'providerEdit', back: { screen: 'menu', tab: 'connections' } });
+};
+
+function providerEditHTML() {
+  const d = S.draft;
+  const preset = PROVIDER_PRESETS.find((p) => p.id === d.preset);
+  const hasKey = S.keyStatus[d.id];
+  const models = S.models[d.id] || [];
+  const body = `
+    <section class="card-sec">
+      <h2>Service</h2>
+      <label class="field"><span>Preset</span>
+        <select data-act-change="preset">${PROVIDER_PRESETS.map((p) => `<option value="${p.id}" ${p.id === d.preset ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+      </label>
+      ${field('Name', 'name', { max: 40 })}
+      ${field('Base URL', 'baseUrl', { hint: d.type === 'anthropic' ? 'Anthropic Messages API.' : 'Any OpenAI-compatible /v1 endpoint.' })}
+      <label class="field"><span>API key</span>
+        <input type="password" data-bind="newKey" value="${esc(d.newKey)}" placeholder="${hasKey ? '•••••••• saved — type to replace' : preset?.needsKey === false ? 'Not needed for local servers' : 'Paste your API key'}" autocomplete="off">
+        <small>Stored encrypted on this PC and only sent to the base URL above.${hasKey ? ' <a data-act="remove-key">Remove saved key</a>' : ''}</small>
+      </label>
+    </section>
+    <section class="card-sec">
+      <h2>Model</h2>
+      <div class="row-fetch">
+        <label class="field grow"><span>Model</span><input list="model-list" data-bind="model" value="${esc(d.model)}" placeholder="model id"></label>
+        <button class="btn ghost" data-act="fetch-models">${I.refresh}<span>Fetch models</span></button>
+      </div>
+      <datalist id="model-list">${models.map((m) => `<option value="${esc(m)}">`).join('')}</datalist>
+      ${models.length ? `<p class="muted">${models.length} models found — click the model box to pick one.</p>` : ''}
+      ${checkbox('Model can see images', 'vision', 'Turn on only for vision models. Enables image uploads in your squawks.')}
+      ${field('Creativity (temperature)', 'temperature', { type: 'number', hint: '0 = predictable, 1 = creative, up to 2 = chaotic.' })}
+      <div class="test-row"><button class="btn ghost" data-act="test-provider">${I.sparkle}<span>Test connection</span></button><span id="test-result" class="muted"></span></div>
+    </section>`;
+  const footer = `
+    ${S.route.isNew ? '' : `<button class="btn danger-ghost" data-act="delete-provider">${I.trash}<span>Delete</span></button>`}
+    <span class="grow"></span>
+    <button class="btn ghost" data-act="editor-cancel">Cancel</button>
+    <button class="btn primary" data-act="save-provider">Save</button>`;
+  return editorShell(S.route.isNew ? 'Add AI connection' : 'Edit AI connection', body, footer);
+}
+
+function onPresetChange(id) {
+  const p = PROVIDER_PRESETS.find((x) => x.id === id);
+  if (!p) return;
+  Object.assign(S.draft, { preset: p.id, name: p.name, type: p.type, baseUrl: p.baseUrl, model: p.model, vision: p.vision });
+  S.models[S.draft.id] = [];
+  render();
+}
+
+function providerFromDraft() {
+  const { newKey, ...p } = S.draft;
+  p.name = p.name.trim() || 'AI connection';
+  p.baseUrl = p.baseUrl.trim().replace(/\/+$/, '');
+  p.model = p.model.trim();
+  p.temperature = clamp(parseFloat(p.temperature), 0, 2);
+  if (Number.isNaN(p.temperature)) p.temperature = 0.9;
+  return p;
+}
+
+// The key must be stored before a test/fetch so the main process can use it.
+async function storeDraftKey() {
+  const key = S.draft.newKey.trim();
+  if (!key) return;
+  const res = await window.squawk.setKey(S.draft.id, key);
+  if (!res.ok) throw new Error(res.error);
+  S.keyStatus[S.draft.id] = true;
+  S.draft.newKey = '';
+  $('input[data-bind="newKey"]')?.setAttribute('placeholder', '•••••••• saved — type to replace');
+  if ($('input[data-bind="newKey"]')) $('input[data-bind="newKey"]').value = '';
+}
+
+ACTIONS['fetch-models'] = async (el) => {
+  el.disabled = true;
+  try {
+    await storeDraftKey();
+    const res = await window.squawk.listModels(providerFromDraft());
+    if (!res.ok) throw new Error(res.error);
+    S.models[S.draft.id] = res.value;
+    toast(`${res.value.length} models found`, 'ok');
+    render();
+  } catch (err) {
+    toast('Could not fetch models: ' + err.message, 'error');
+    el.disabled = false;
+  }
+};
+
+ACTIONS['test-provider'] = async (el) => {
+  const out = $('#test-result');
+  el.disabled = true;
+  out.className = 'muted';
+  out.textContent = 'Testing…';
+  try {
+    await storeDraftKey();
+    const reply = await Engine.test(providerFromDraft());
+    out.className = 'ok-text';
+    out.textContent = `Works! The model said: “${reply.slice(0, 80)}”`;
+  } catch (err) {
+    out.className = 'err-text';
+    out.textContent = err.message;
+  } finally {
+    el.disabled = false;
+  }
+};
+
+ACTIONS['remove-key'] = async () => {
+  await window.squawk.setKey(S.draft.id, '');
+  S.keyStatus[S.draft.id] = false;
+  render();
+};
+
+ACTIONS['save-provider'] = async () => {
+  const p = providerFromDraft();
+  try { new URL(p.baseUrl); } catch { return toast('The base URL is not valid.', 'error'); }
+  try { await storeDraftKey(); } catch (err) { return toast('Could not save key: ' + err.message, 'error'); }
+  const list = Store.data.providers;
+  const i = list.findIndex((x) => x.id === p.id);
+  if (i >= 0) list[i] = p; else list.push(p);
+  if (!activeProvider()) Store.data.activeProviderId = p.id;
+  Store.save();
+  toast('Connection saved', 'ok');
+  S.draft = null;
+  go({ screen: 'menu', tab: 'connections' });
+};
+
+ACTIONS['delete-provider'] = async () => {
+  const p = getProvider(S.draft.id);
+  if (!p || !(await confirmBox(`Delete the “${p.name}” connection and its saved key?`))) return;
+  Store.data.providers = Store.data.providers.filter((x) => x.id !== p.id);
+  if (Store.data.activeProviderId === p.id) Store.data.activeProviderId = Store.data.providers[0]?.id || null;
+  await window.squawk.setKey(p.id, '');
+  Store.save();
+  S.draft = null;
+  go({ screen: 'menu', tab: 'connections' });
+};
+
+ACTIONS['npc-remove'] = (el) => { S.draft.npcs = S.draft.npcs.filter((n) => n.id !== el.dataset.id); render(); };
+ACTIONS['npc-reroll'] = () => { S.draft.npcs = []; S.draft.npcEnabled = true; render(); };
+
+// ---------- NPC avatar review ----------
+
+function avatarsTab() {
+  const review = Store.data.avatarReview;
+  const state = (f) => review[f] || 'undecided';
+  const filter = S.avFilter || 'all';
+  const counts = { all: Avatars.bundled.length, undecided: 0, approved: 0, declined: 0 };
+  for (const a of Avatars.bundled) counts[state(a.file)]++;
+  const shown = Avatars.bundled.filter((a) => filter === 'all' || state(a.file) === filter);
+  const tiles = shown.map((a) => `
+    <div class="av-tile ${state(a.file)}">
+      <img src="${Avatars.src(a.file)}" alt="${esc(a.alt)}" title="${esc(a.alt)}">
+      <div class="av-btns">
+        <button class="av-ok ${state(a.file) === 'approved' ? 'on' : ''}" data-act="av-set" data-file="${a.file}" data-state="approved" title="Approve">${I.check}</button>
+        <button class="av-no ${state(a.file) === 'declined' ? 'on' : ''}" data-act="av-set" data-file="${a.file}" data-state="declined" title="Decline">${I.x}</button>
+      </div>
+      <a class="av-credit" href="${esc(a.source)}" target="_blank" title="View on Unsplash">Unsplash</a>
+    </div>`).join('');
+  const custom = Store.data.customAvatars.map((src, i) => `
+    <div class="av-tile approved">
+      <img src="${src}" alt="">
+      <div class="av-btns"><button class="av-no" data-act="av-del" data-i="${i}" title="Remove">${I.trash}</button></div>
+    </div>`).join('');
+  return `
+    <header class="menu-head">
+      <div><h1>NPC avatars</h1><p>Profile pictures NPCs can use. Approved and undecided pictures are used; declined ones never are.</p></div>
+      <div class="head-btns">
+        <button class="btn ghost" data-act="av-approve-rest" ${counts.undecided ? '' : 'disabled'}>${I.check}<span>Approve all undecided</span></button>
+        <button class="btn primary" data-act="av-upload">${I.plus}<span>Upload pictures</span></button>
+      </div>
+    </header>
+    <div class="chips av-filter">${['all', 'undecided', 'approved', 'declined'].map((k) => `<button class="chip ${filter === k ? 'on' : ''}" data-act="av-filter" data-k="${k}">${k[0].toUpperCase() + k.slice(1)} · ${counts[k]}</button>`).join('')}</div>
+    <div class="av-grid">${tiles || '<div class="empty">Nothing here.</div>'}</div>
+    ${custom ? `<h2 class="sub-title">Your uploads</h2><div class="av-grid">${custom}</div>` : ''}
+    <p class="muted credit-note">Bundled photos are from Unsplash under the Unsplash License (free to use). Hover a picture for its description.</p>`;
+}
+
+// Give NPCs whose picture is no longer usable a different one.
+function reassignNpcAvatars() {
+  const usable = new Set(Avatars.usable());
+  for (const w of Store.data.worlds) {
+    for (const n of w.npcs) {
+      if (!n.avatar || usable.has(n.avatar)) continue;
+      const free = [...usable].filter((src) => !w.npcs.some((x) => x.avatar === src));
+      n.avatar = pick(free.length ? free : [...usable]) || null;
+    }
+  }
+}
+
+ACTIONS['av-filter'] = (el) => { S.avFilter = el.dataset.k; render(); };
+
+ACTIONS['av-set'] = (el) => {
+  const review = Store.data.avatarReview;
+  const { file, state } = el.dataset;
+  if (review[file] === state) delete review[file]; else review[file] = state;
+  reassignNpcAvatars();
+  Store.save();
+  render();
+};
+
+ACTIONS['av-approve-rest'] = () => {
+  for (const a of Avatars.bundled) Store.data.avatarReview[a.file] ??= 'approved';
+  Store.save();
+  render();
+};
+
+ACTIONS['av-upload'] = async () => {
+  const files = await pickFile('image/*', true);
+  if (!files?.length) return;
+  let added = 0;
+  for (const f of files) {
+    try { Store.data.customAvatars.push(await readImage(f, 256, true)); added++; } catch (err) { toast(`${f.name}: ${err.message}`, 'error'); }
+  }
+  Store.save();
+  toast(`${added} picture${added === 1 ? '' : 's'} added`, 'ok');
+  render();
+};
+
+ACTIONS['av-del'] = async (el) => {
+  if (!(await confirmBox('Remove this picture from the NPC pool? NPCs using it get another one.', { okText: 'Remove' }))) return;
+  Store.data.customAvatars.splice(+el.dataset.i, 1);
+  reassignNpcAvatars();
+  Store.save();
+  render();
+};
+
+// ---------- banner & icon pickers ----------
+
+function bannerPicker(path, who) {
+  const src = getPath(S.draft, path);
+  return `
+    <div class="banner-pick">
+      <div class="banner-prev" style="--c:${esc(who.color || '#4c7dff')}">${src ? `<img src="${src}" alt="">` : '<span>No banner: the colour is used</span>'}</div>
+      <div class="banner-btns">
+        <button class="btn ghost sm" data-act="pick-banner" data-path="${path}">${I.image}<span>Upload banner</span></button>
+        ${src ? `<button class="btn ghost sm" data-act="clear-avatar" data-path="${path}">Remove</button>` : ''}
+        <small class="muted">Wide pictures work best (about 3:1).</small>
+      </div>
+    </div>`;
+}
+
+ACTIONS['pick-banner'] = async (el) => {
+  const file = await pickFile();
+  if (!file) return;
+  try {
+    setPath(S.draft, el.dataset.path, await readImage(file, 1500));
+    redraw();
+  } catch (err) { toast(err.message, 'error'); }
+};
+
+ACTIONS['pick-icon'] = async (el) => {
+  const file = await pickFile();
+  if (!file) return;
+  try {
+    setPath(S.draft, el.dataset.path, await readImage(file, 256, true));
+    redraw();
+  } catch (err) { toast(err.message, 'error'); }
+};
+
+// ---------- AI generation in the editors ----------
+
+// What the user has typed so far, as the seed for generation.
+const seedText = (pairs) => pairs.filter(([, v]) => String(v || '').trim()).map(([k, v]) => `${k}: ${String(v).trim()}`).join('\n');
+
+async function runGenerate(el, fn) {
+  if (!activeProvider()) return toast('Connect an AI first (Main menu → AI connections).', 'error');
+  el.disabled = true;
+  el.classList.add('loading');
+  try {
+    Object.assign(S.draft, await fn());
+    render();
+    toast('Generated. Check it over, then save.', 'ok');
+  } catch (err) {
+    toast(err.message, 'error');
+    el.disabled = false;
+    el.classList.remove('loading');
+  }
+}
+
+ACTIONS['gen-char'] = (el) => runGenerate(el, async () => {
+  const d = S.draft;
+  const parent = S.route.parentDraft;
+  const ch = await Engine.generateCharacter(
+    seedText([['Name', d.name], ['Bio', d.bio], ['Personality', d.personality], ['Writing style', d.style]]),
+    parent ? `${parent.name || 'unnamed world'}: ${parent.description || ''}` : '',
+  );
+  if (d.name.trim()) { ch.name = d.name.trim(); if (cleanHandle(d.handle)) ch.handle = cleanHandle(d.handle); } // keep what they chose
+  // keep the handle unique among characters
+  let h = ch.handle, n = 2;
+  while (Store.data.characters.some((c) => c.id !== S.draft.id && c.handle.toLowerCase() === h.toLowerCase())) h = `${ch.handle.slice(0, 17)}${n++}`;
+  return { ...ch, handle: h };
+});
+
+ACTIONS['gen-world'] = (el) => runGenerate(el, async () => {
+  const d = S.draft;
+  const gen = await Engine.generateWorld(seedText([['Name', d.name], ['Description', d.description], ['Rules so far', d.rules]]));
+  if (d.name.trim()) gen.name = d.name.trim(); // keep the name they chose
+  return gen;
+});

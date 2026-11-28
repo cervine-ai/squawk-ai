@@ -1,0 +1,156 @@
+// Export and import of characters, worlds, and world + character packs (.squawk.json).
+// Imports are untrusted files: every field is whitelisted, length-limited and type-checked,
+// and pictures must be embedded image data (no outside URLs).
+
+const PACK_FORMAT = 'squawk-ai-pack';
+
+// ---------- export ----------
+
+function exportCharacter(c) {
+  const { id, name, handle, bio, personality, style, examples, avatar, banner, color, verified, followers, following } = c;
+  return { ref: id, name, handle, bio, personality, style, examples, avatar, banner, color, verified, followers, following };
+}
+
+function exportWorld(w) {
+  return {
+    name: w.name, description: w.description, rules: w.rules, color: w.color, banner: w.banner, icon: w.icon,
+    user: { name: w.user.name, handle: w.user.handle, bio: w.user.bio, avatar: w.user.avatar, color: w.user.color },
+    interaction: w.interaction, npcEnabled: w.npcEnabled, npcCount: w.npcCount,
+    npcs: w.npcs.map(({ name, handle, avatar, color, followers, following }) => ({ name, handle, avatar, color, followers, following })),
+    characterRefs: [...w.characterIds],
+    characterHandles: w.characterIds.map((id) => getChar(id)?.handle || null), // same order as characterRefs
+  };
+}
+
+const slug = (s) => String(s || 'squawk').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'squawk';
+
+async function savePack(filename, pack) {
+  const text = JSON.stringify({ format: PACK_FORMAT, version: 1, exportedAt: new Date().toISOString(), ...pack }, null, 1);
+  const res = await window.squawk.saveFile(filename, text);
+  if (!res.ok) return toast('Export failed: ' + res.error, 'error');
+  if (res.value) toast('Exported ' + filename, 'ok');
+}
+
+ACTIONS['export-char'] = (el) => {
+  const c = getChar(el.dataset.id);
+  savePack(`${slug(c.name)}.character.squawk.json`, { kind: 'characters', characters: [exportCharacter(c)], world: null });
+};
+
+ACTIONS['export-all-chars'] = () =>
+  savePack('characters.squawk.json', { kind: 'characters', characters: Store.data.characters.map(exportCharacter), world: null });
+
+ACTIONS['world-export'] = (el) => {
+  const w = getWorld(el.dataset.id);
+  openPopover(el, [
+    { label: 'World + its characters (pack)', icon: I.globe, run: () => savePack(`${slug(w.name)}.pack.squawk.json`, { kind: 'pack', world: exportWorld(w), characters: worldChars(w).map(exportCharacter) }) },
+    { label: 'World only', icon: I.share, run: () => savePack(`${slug(w.name)}.world.squawk.json`, { kind: 'world', world: exportWorld(w), characters: [] }) },
+  ]);
+};
+
+// ---------- import ----------
+
+const cleanStr = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+const cleanNum = (v, lo, hi, dflt) => (Number.isFinite(+v) ? clamp(Math.round(+v), lo, hi) : dflt);
+const cleanColor = (v) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : pick(PALETTE));
+function cleanImg(v, allowBundled = false) {
+  if (typeof v !== 'string') return null;
+  if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length < 8e6) return v;
+  if (allowBundled && /^\.\.\/assets\/avatars\/av\d{2}\.jpg$/.test(v)) return v;
+  return null;
+}
+
+function uniqueHandle(h) {
+  const base = cleanHandle(h) || 'imported';
+  let out = base, n = 2;
+  while (Store.data.characters.some((c) => c.handle.toLowerCase() === out.toLowerCase())) out = `${base.slice(0, 17)}${n++}`;
+  return out;
+}
+
+function importCharacter(raw, stats) {
+  if (!raw || typeof raw !== 'object') return null;
+  const name = cleanStr(raw.name, 50).trim();
+  if (!name) return null;
+  const handle = cleanHandle(raw.handle);
+  // The same character already here (same handle and name): link to it instead of duplicating.
+  const existing = Store.data.characters.find((c) => c.handle.toLowerCase() === handle.toLowerCase() && c.name === name);
+  if (existing) { stats.linked++; return existing.id; }
+  const c = newCharacter({
+    name, handle: uniqueHandle(handle || handleFromName(name)),
+    bio: cleanStr(raw.bio, 200), personality: cleanStr(raw.personality, 4000), style: cleanStr(raw.style, 600), examples: cleanStr(raw.examples, 2000),
+    avatar: cleanImg(raw.avatar), banner: cleanImg(raw.banner), color: cleanColor(raw.color), verified: raw.verified === true,
+  });
+  c.followers = cleanNum(raw.followers, 0, 2e9, c.followers);
+  c.following = cleanNum(raw.following, 0, 2e9, c.following);
+  Store.data.characters.push(c);
+  stats.chars++;
+  return c.id;
+}
+
+function importWorld(raw, refMap, stats) {
+  if (!raw || typeof raw !== 'object') return null;
+  const w = newWorld({ name: cleanStr(raw.name, 60).trim() || 'Imported world' });
+  w.description = cleanStr(raw.description, 4000);
+  w.rules = cleanStr(raw.rules, 4000);
+  w.color = cleanColor(raw.color);
+  w.banner = cleanImg(raw.banner);
+  w.icon = cleanImg(raw.icon);
+  const u = raw.user && typeof raw.user === 'object' ? raw.user : {};
+  w.user = { name: cleanStr(u.name, 50) || 'You', handle: cleanHandle(u.handle) || 'you', bio: cleanStr(u.bio, 400), avatar: cleanImg(u.avatar), color: cleanColor(u.color), followers: 0 };
+  const ix = raw.interaction && typeof raw.interaction === 'object' ? raw.interaction : {};
+  const d = defaultInteraction();
+  w.interaction = {
+    attitude: [...Object.keys(ATTITUDES), 'custom'].includes(ix.attitude) ? ix.attitude : d.attitude,
+    attitudeText: cleanStr(ix.attitudeText, 1500) || d.attitudeText,
+    replyMin: cleanNum(ix.replyMin, 0, 10, d.replyMin), replyMax: cleanNum(ix.replyMax, 0, 10, d.replyMax),
+    aiToAi: typeof ix.aiToAi === 'boolean' ? ix.aiToAi : d.aiToAi, mentionUser: typeof ix.mentionUser === 'boolean' ? ix.mentionUser : d.mentionUser,
+    activity: ACTIVITY[ix.activity] ? ix.activity : d.activity, maxAiSquawks: cleanNum(ix.maxAiSquawks, 0, 500, d.maxAiSquawks),
+    difficulty: DIFFICULTY[ix.difficulty] ? ix.difficulty : d.difficulty, chaos: cleanNum(ix.chaos, 1, 5, d.chaos),
+    stories: typeof ix.stories === 'boolean' ? ix.stories : d.stories,
+  };
+  w.npcEnabled = raw.npcEnabled === true;
+  w.npcCount = cleanNum(raw.npcCount, 0, 40, 8);
+  w.npcs = (Array.isArray(raw.npcs) ? raw.npcs : []).slice(0, 40).map((n) => ({
+    id: 'npc_' + uid(), npc: true, name: cleanStr(n?.name, 40) || 'Resident', handle: cleanHandle(n?.handle) || 'resident' + randInt(10, 999),
+    avatar: cleanImg(n?.avatar, true), color: cleanColor(n?.color), verified: false,
+    followers: cleanNum(n?.followers, 0, 1e7, 100), following: cleanNum(n?.following, 0, 1e7, 100), createdAt: Date.now(),
+  }));
+  // Characters: from this pack by ref, otherwise matched by handle to characters already here.
+  const ids = new Set();
+  const refs = Array.isArray(raw.characterRefs) ? raw.characterRefs.slice(0, 200) : [];
+  const handles = Array.isArray(raw.characterHandles) ? raw.characterHandles : [];
+  for (let i = 0; i < Math.max(refs.length, handles.length); i++) {
+    if (refMap.has(refs[i])) { ids.add(refMap.get(refs[i])); continue; }
+    const h = typeof handles[i] === 'string' ? handles[i].toLowerCase() : '';
+    const c = h && Store.data.characters.find((x) => x.handle.toLowerCase() === h);
+    if (c) ids.add(c.id);
+  }
+  w.characterIds = [...ids];
+  Store.data.worlds.push(w);
+  stats.worlds++;
+  return w;
+}
+
+ACTIONS['import-pack'] = async () => {
+  const file = await pickFile('.json,application/json');
+  if (!file) return;
+  if (file.size > 60e6) return toast('That file is too big to be a Squawk pack.', 'error');
+  let pack;
+  try { pack = JSON.parse(await file.text()); } catch { return toast("That file isn't valid JSON.", 'error'); }
+  if (!pack || pack.format !== PACK_FORMAT) return toast("That isn't a Squawk AI export file.", 'error');
+  const stats = { chars: 0, linked: 0, worlds: 0 };
+  const refMap = new Map();
+  for (const raw of Array.isArray(pack.characters) ? pack.characters.slice(0, 500) : []) {
+    const id = importCharacter(raw, stats);
+    if (id && raw.ref) refMap.set(raw.ref, id);
+  }
+  const w = pack.world ? importWorld(pack.world, refMap, stats) : null;
+  Store.save();
+  if (!stats.chars && !stats.worlds && !stats.linked) return toast('Nothing to import in that file.', 'error');
+  const parts = [];
+  if (stats.worlds) parts.push(`${stats.worlds} world`);
+  if (stats.chars) parts.push(`${stats.chars} character${stats.chars === 1 ? '' : 's'}`);
+  if (stats.linked) parts.push(`${stats.linked} matched to existing characters`);
+  toast('Imported ' + parts.join(', '), 'ok');
+  if (w?.npcEnabled) Engine.ensureNpcs(w.id);
+  go({ screen: 'menu', tab: w ? 'worlds' : 'characters' });
+};

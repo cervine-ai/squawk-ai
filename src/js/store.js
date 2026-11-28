@@ -1,0 +1,314 @@
+// Data model, persistence and lookups.
+
+const PROVIDER_PRESETS = [
+  { id: 'deepseek', name: 'DeepSeek', type: 'openai', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', vision: false, needsKey: true },
+  { id: 'nvidia', name: 'NVIDIA NIM', type: 'openai', baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.3-70b-instruct', vision: false, needsKey: true },
+  { id: 'gemini', name: 'Google Gemini', type: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', vision: true, needsKey: true },
+  { id: 'ollama', name: 'Ollama (local)', type: 'openai', baseUrl: 'http://localhost:11434/v1', model: 'llama3.2', vision: false, needsKey: false },
+  { id: 'lmstudio', name: 'LM Studio (local)', type: 'openai', baseUrl: 'http://localhost:1234/v1', model: '', vision: false, needsKey: false },
+  { id: 'openai', name: 'OpenAI', type: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', vision: true, needsKey: true },
+  { id: 'anthropic', name: 'Anthropic Claude', type: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-haiku-5-5', vision: true, needsKey: true },
+  { id: 'openrouter', name: 'OpenRouter', type: 'openai', baseUrl: 'https://openrouter.ai/api/v1', model: 'openrouter/auto', vision: false, needsKey: true },
+  { id: 'groq', name: 'Groq', type: 'openai', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', vision: false, needsKey: true },
+  { id: 'mistral', name: 'Mistral', type: 'openai', baseUrl: 'https://api.mistral.ai/v1', model: 'mistral-small-latest', vision: false, needsKey: true },
+  { id: 'xai', name: 'xAI Grok', type: 'openai', baseUrl: 'https://api.x.ai/v1', model: '', vision: false, needsKey: true },
+  { id: 'together', name: 'Together AI', type: 'openai', baseUrl: 'https://api.together.xyz/v1', model: '', vision: false, needsKey: true },
+  { id: 'custom', name: 'Custom (OpenAI-compatible)', type: 'openai', baseUrl: 'http://localhost:8000/v1', model: '', vision: false, needsKey: false },
+];
+
+const ATTITUDES = {
+  friendly: 'Everyone likes the user and treats them as a friend: warm, supportive and playful.',
+  neutral: 'The user is just another account. React honestly to what they actually say — agree, disagree or joke as your character naturally would.',
+  skeptical: 'Characters are doubtful of the user. They question the user\'s claims and push back, but stay civil.',
+  hostile: 'Characters dislike the user: they roast, mock and argue with them (keep it fictional — no slurs or real-world threats).',
+  fans: 'Characters are huge fans of the user and hype up everything they post.',
+};
+
+// Built-in relationship presets; users can save their own as well.
+const RELATIONSHIPS = [
+  { name: 'Neutral', description: 'They have no strong feelings about the user either way and react to them like anyone else.' },
+  { name: 'Friendly', description: 'They like the user and treat them warmly, with jokes and support.' },
+  { name: 'Best friends', description: 'The user is their closest friend. They share inside jokes, defend the user, and tease them affectionately.' },
+  { name: 'Rivals', description: 'They see the user as a rival and constantly try to one-up them, though there is grudging respect.' },
+  { name: 'Enemies', description: 'They openly dislike the user, argue with them and throw shade whenever they can.' },
+  { name: 'Crush', description: 'They secretly have a crush on the user and get flustered, awkward and a little too eager around them.' },
+  { name: 'Lovers', description: 'They are in a romantic relationship with the user: affectionate, protective and openly devoted.' },
+  { name: 'Family', description: 'They treat the user like family: caring, nosy and comfortable enough to embarrass them.' },
+  { name: 'Superfan', description: 'They idolise the user and hype up everything they do.' },
+  { name: 'Mentor', description: 'They see themselves as the user’s mentor, giving advice (wanted or not) and checking on their progress.' },
+];
+
+const ACTIVITY = {
+  off: { label: 'Off', ms: 0 },
+  slow: { label: 'Slow', ms: 90_000 },
+  normal: { label: 'Normal', ms: 40_000 },
+  fast: { label: 'Fast', ms: 15_000 },
+};
+
+function defaultInteraction() {
+  return { attitude: 'friendly', attitudeText: ATTITUDES.friendly, replyMin: 1, replyMax: 3, aiToAi: true, mentionUser: true, activity: 'normal', maxAiSquawks: 6, difficulty: 'normal', chaos: 3, stories: true };
+}
+
+function newCharacter(fields = {}) {
+  const verified = Boolean(fields.verified);
+  return {
+    id: uid(), name: '', handle: '', bio: '', personality: '', style: '', examples: '',
+    avatar: null, color: pick(PALETTE), verified,
+    followers: verified ? randInt(40_000, 2_000_000) : randInt(80, 25_000),
+    following: randInt(30, 900), createdAt: Date.now(),
+    ...fields,
+  };
+}
+
+function newWorld(fields = {}) {
+  return {
+    id: uid(), name: '', description: '', rules: '', color: pick(PALETTE), characterIds: [],
+    user: { name: 'You', handle: 'you', bio: '', avatar: null, color: '#4c7dff', followers: 0 },
+    interaction: defaultInteraction(),
+    squawks: [], notifications: [], createdAt: Date.now(), lastOpened: 0,
+    npcEnabled: false, npcCount: 8, npcs: [],
+    relationships: {}, autoDm: {}, dms: {}, events: [], aiSinceUser: 0, bonds: {}, log: [], banner: null, icon: null, stories: [],
+    ...fields,
+  };
+}
+
+function seedData() {
+  const edgar = newCharacter({
+    name: 'Edgar Quill', handle: 'nevermore_ed', verified: true, color: '#4c7dff',
+    bio: 'Poet. Raven. Professional brooder. Author of "Caw of the Void".',
+    personality: 'A melodramatic raven poet who finds tragedy in everything, from rain to a dropped french fry. Secretly very soft-hearted. Feuds with Mayor Gull.',
+    style: 'Lowercase, gloomy, poetic. Occasional rhyme. Uses "alas". No emojis except 🖤.',
+  });
+  const pip = newCharacter({
+    name: 'Pip Sparrow', handle: 'pipsqueak', color: '#ff7a00',
+    bio: 'micro-influencer 🐦✨ seed reviews • collabs in DMs',
+    personality: 'A hyperactive sparrow influencer who reviews seeds, chases trends and gets wildly excited about everything. Thinks Edgar is "so aesthetic".',
+    style: 'ALL the emojis, lots of exclamation marks, trendy slang, hashtags like #SeedTok.',
+  });
+  const gull = newCharacter({
+    name: 'Mayor Gull', handle: 'MayorGull', verified: true, color: '#8b98a5',
+    bio: 'Mayor of The Rookery. Re-elect Gull! Fries for all (mostly me).',
+    personality: 'The pompous, slightly corrupt seagull mayor of the city. Obsessed with fries and boardwalk development. Spins every scandal into a campaign promise.',
+    style: 'Formal political announcements that slide into fry-related tangents. Signs off with "- MG" sometimes.',
+  });
+  const world = newWorld({
+    name: 'The Rookery',
+    description: 'A seaside city where every citizen is a bird. Ravens run the night poetry scene, sparrows run the influencer economy and gulls run City Hall.',
+    rules: 'Everyone is a bird; there are no humans except the user, who is a newly arrived bird in town.\nKeep things light-hearted and funny.',
+    color: '#4c7dff', characterIds: [edgar.id, pip.id, gull.id],
+  });
+  world.user = { name: 'You', handle: 'newbird', bio: 'Just flew into town.', avatar: null, color: '#00ba7c' };
+  return { version: 1, characters: [edgar, pip, gull], worlds: [world], providers: [], activeProviderId: null, relationshipPresets: [], avatarReview: {}, customAvatars: [] };
+}
+
+const Store = {
+  data: null,
+  _timer: null,
+  _saving: Promise.resolve(),
+
+  async load() {
+    const res = await window.squawk.loadData();
+    if (!res.ok) toast('Could not read saved data: ' + res.error, 'error');
+    this.data = migrate(res.ok && res.value ? res.value : seedData());
+    if (!res.value) this.saveNow();
+  },
+
+  save() {
+    clearTimeout(this._timer);
+    this._timer = setTimeout(() => this.saveNow(), 400);
+  },
+
+  saveNow() {
+    clearTimeout(this._timer);
+    this._saving = this._saving.then(async () => {
+      const res = await window.squawk.saveData(this.data);
+      if (!res.ok) toast('Saving failed: ' + res.error, 'error');
+    });
+    return this._saving;
+  },
+};
+
+// Fill in fields added in later versions so old saves keep working.
+function migrate(d) {
+  d.characters ??= [];
+  d.worlds ??= [];
+  d.providers ??= [];
+  d.activeProviderId ??= null;
+  d.relationshipPresets ??= [];
+  d.avatarReview ??= {};
+  d.customAvatars ??= [];
+  for (const w of d.worlds) {
+    w.npcEnabled ??= false;
+    w.npcCount ??= 8;
+    w.npcs ??= [];
+    w.relationships ??= {};
+    w.autoDm ??= {};
+    w.dms ??= {};
+    w.events ??= [];
+    w.aiSinceUser ??= 0;
+    w.bonds ??= {};
+    w.log ??= [];
+    w.stories ??= [];
+    w.user.followers ??= 0;
+    w.banner ??= null;
+    w.icon ??= null;
+    for (const e of w.events) e.busy = false; // a call cut off by closing the app
+    w.interaction = { ...defaultInteraction(), ...(w.interaction || {}) };
+    w.user = { name: 'You', handle: 'you', bio: '', avatar: null, color: '#4c7dff', ...(w.user || {}) };
+    w.squawks ??= [];
+    w.notifications ??= [];
+    w.characterIds ??= [];
+  }
+  return d;
+}
+
+// ---------- lookups ----------
+
+const getChar = (id) => Store.data.characters.find((c) => c.id === id);
+const getWorld = (id) => Store.data.worlds.find((w) => w.id === id);
+const getProvider = (id) => Store.data.providers.find((p) => p.id === id);
+const activeProvider = () => getProvider(Store.data.activeProviderId) || null;
+const canSeeImages = () => Boolean(activeProvider()?.vision);
+const worldChars = (w) => w.characterIds.map(getChar).filter(Boolean);
+const worldNpcs = (w) => (w.npcEnabled ? w.npcs : []);
+const worldActors = (w) => [...worldChars(w), ...worldNpcs(w)];
+// A character or NPC of this world, by id.
+const getActor = (w, id) => (w.characterIds.includes(id) && getChar(id)) || w.npcs.find((n) => n.id === id) || getChar(id) || null;
+const findSq = (w, id) => w.squawks.find((s) => s.id === id);
+const childrenOf = (w, id) => w.squawks.filter((s) => s.parentId === id).sort((a, b) => a.createdAt - b.createdAt);
+const replyCount = (w, id) => w.squawks.reduce((n, s) => n + (s.parentId === id ? 1 : 0), 0);
+
+function ancestors(w, sq) {
+  const chain = [];
+  let cur = sq.parentId && findSq(w, sq.parentId);
+  while (cur && chain.length < 50) { chain.unshift(cur); cur = cur.parentId && findSq(w, cur.parentId); }
+  return chain;
+}
+
+// Display info for the author of a squawk ('user' or a character id).
+function author(w, id) {
+  if (id === 'user') return { id: 'user', isUser: true, ...w.user, verified: false };
+  const c = getActor(w, id);
+  if (c) return c;
+  return { id, missing: true, name: 'Deleted account', handle: 'deleted', color: '#333639', verified: false };
+}
+
+function findByHandle(w, handle) {
+  const h = String(handle).toLowerCase();
+  if (w.user.handle.toLowerCase() === h) return 'user';
+  return worldActors(w).find((c) => c.handle.toLowerCase() === h)?.id || null;
+}
+
+function addSquawk(w, fields) {
+  const sq = {
+    id: uid(), authorId: 'user', text: '', image: null, parentId: null, createdAt: Date.now(),
+    likes: 0, resquawks: 0, views: 0, liked: false, resquawked: false, bookmarked: false, likedBy: [],
+    ...fields,
+  };
+  w.squawks.push(sq);
+  Store.save();
+  return sq;
+}
+
+function deleteSquawk(w, id) {
+  // Remove the squawk and its whole reply tree.
+  const doomed = new Set([id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const s of w.squawks) if (s.parentId && doomed.has(s.parentId) && !doomed.has(s.id)) { doomed.add(s.id); grew = true; }
+  }
+  w.squawks = w.squawks.filter((s) => !doomed.has(s.id));
+  w.notifications = w.notifications.filter((n) => !doomed.has(n.squawkId));
+  Store.save();
+}
+
+function notify(w, type, actorId, squawkId) {
+  w.notifications.push({ id: uid(), type, actorId, squawkId, createdAt: Date.now(), read: false });
+  if (w.notifications.length > 500) w.notifications.splice(0, w.notifications.length - 500);
+  Store.save();
+}
+
+function deleteCharacter(id) {
+  const d = Store.data;
+  d.characters = d.characters.filter((c) => c.id !== id);
+  for (const w of d.worlds) w.characterIds = w.characterIds.filter((x) => x !== id);
+  Store.save();
+}
+
+// The user did something: the world may keep generating squawks again.
+function userActed(w) {
+  S.lastInteraction = Date.now();
+  if (w && w.aiSinceUser) { w.aiSinceUser = 0; Store.save(); }
+}
+
+const budgetLeft = (w) => !w.interaction.maxAiSquawks || w.aiSinceUser < w.interaction.maxAiSquawks;
+
+function relationshipOf(w, charId) { return w.relationships[charId] || null; }
+
+function dmThread(w, charId) { return (w.dms[charId] ||= []); }
+const unreadDms = (w) => Object.values(w.dms).reduce((n, t) => n + t.filter((m) => m.from !== 'user' && !m.read).length, 0);
+
+// ---------- NPC avatar pool ----------
+
+const Avatars = {
+  bundled: [], // [{ file, alt, topic, source }]
+  async load() {
+    const res = await window.squawk.listAvatars();
+    this.bundled = res.ok ? res.value : [];
+  },
+  src: (file) => `../assets/avatars/${file}`,
+  // Everything NPCs may use: bundled pictures that weren't declined, plus uploads.
+  usable() {
+    const review = Store.data.avatarReview;
+    return [...this.bundled.filter((a) => review[a.file] !== 'declined').map((a) => this.src(a.file)), ...Store.data.customAvatars];
+  },
+};
+
+// How a character currently feels about the user (0-100), plus their status and last thought.
+// affinity runs from -100 (hates you) through 0 (neutral) to +100 (adores you).
+function bondOf(w, charId) {
+  const b = (w.bonds[charId] ||= { affinity: 0, status: '', thought: '', updatedAt: 0 });
+  if (b.affinity === undefined) { b.affinity = b.score !== undefined ? (b.score - 50) * 2 : 0; delete b.score; } // pre-1.3 saves used 0-100
+  return b;
+}
+
+const fmtAffinity = (a) => `${a > 0 ? '+' : ''}${Math.round(a)}%`;
+
+function feelingLabel(a) {
+  if (a <= -70) return 'hates you';
+  if (a <= -35) return 'dislikes you';
+  if (a <= -10) return 'wary of you';
+  if (a < 10) return 'neutral';
+  if (a < 35) return 'likes you';
+  if (a < 70) return 'close to you';
+  return 'adores you';
+}
+
+// ---------- difficulty & chaos ----------
+
+const DIFFICULTY = {
+  easy: { label: 'Easy', gain: 1.6, hit: 0.5, text: 'Forgiving. Characters warm up quickly, shrug off mistakes, and followers come easily.' },
+  normal: { label: 'Normal', gain: 1, hit: 1, text: 'Balanced. Good and bad moves both matter about as much as in real life.' },
+  hard: { label: 'Hard', gain: 0.6, hit: 1.6, text: 'Unforgiving. Characters hold grudges, trust is slow to earn, followers are hard to win and quick to leave.' },
+  brutal: { label: 'Brutal', gain: 0.35, hit: 2.3, text: 'Merciless. Every slip is remembered, drama escalates, and approval is rare.' },
+};
+
+const CHAOS = {
+  1: { label: 'Grounded', text: 'Completely realistic and mundane. People behave believably and nothing strange happens.' },
+  2: { label: 'Realistic', text: 'Realistic, with ordinary everyday drama and humour.' },
+  3: { label: 'Lively', text: 'Mostly realistic but lively: gossip, petty feuds, the occasional surprising twist.' },
+  4: { label: 'Wild', text: 'Dramatic and over the top: big reactions, wild coincidences, escalating feuds.' },
+  5: { label: 'Absurd', text: 'Surreal and absurd: bizarre events, ridiculous logic, chaotic energy. Characters still stay true to who they are.' },
+};
+
+const difficultyOf = (w) => DIFFICULTY[w.interaction.difficulty] || DIFFICULTY.normal;
+const chaosOf = (w) => CHAOS[w.interaction.chaos] || CHAOS[3];
+
+// Tone block added to every AI prompt for this world.
+function worldTone(w) {
+  const c = chaosOf(w), d = difficultyOf(w);
+  return `## Tone of this world
+Chaos (${c.label}): ${c.text}
+Difficulty (${d.label}): ${d.text}`;
+}

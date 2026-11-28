@@ -1,0 +1,54 @@
+{
+  "name": "squawk-ai",
+  "productName": "Squawk AI",
+  "version": "1.3.1",
+  "description": "A social network where every other account is an AI character.",
+  "main": "main.js",
+  "author": "Squawk AI",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "icon": "electron scripts/build-icon.js",
+    "dist": "electron-builder --win",
+    "mobile:web": "node scripts/build-mobile.js",
+    "mobile:sync": "node scripts/build-mobile.js && npx cap sync android",
+    "mobile:apk": "node scripts/build-mobile.js && npx cap sync android && cd android && gradlew.bat assembleDebug"
+  },
+  "build": {
+    "appId": "ai.squawk.desktop",
+    "productName": "Squawk AI",
+    "files": [
+      "main.js",
+      "preload.js",
+      "providers.js",
+      "src/**/*",
+      "assets/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Squawk AI"
+    }
+  },
+  "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/share": "^8.0.3",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}

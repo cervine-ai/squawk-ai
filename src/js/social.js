@@ -1,0 +1,417 @@
+// Relationships, direct messages and in-person events.
+
+// ---------- relationships ----------
+
+function relationshipRowHTML(w, c) {
+  const rel = relationshipOf(w, c.id);
+  return `
+  <div class="rel-box">
+    <button class="rel-pill" data-act="edit-rel" data-id="${c.id}">${I.heart}<span>Relationship with you: <b>${esc(rel?.name || 'World default')}</b></span><span class="rel-change">Change</span></button>
+    ${rel?.description ? `<p class="rel-desc">${esc(rel.description)}</p>` : ''}
+    ${feelingsHTML(w, c)}
+    <label class="switch-row">
+      <span><b>Can message you first</b><small>${esc(c.name)} may send you DMs on their own.</small></span>
+      <input type="checkbox" class="switch" data-act-change="auto-dm" data-id="${c.id}" ${w.autoDm[c.id] ? 'checked' : ''}>
+    </label>
+  </div>`;
+}
+
+const relPresets = () => [...RELATIONSHIPS, ...Store.data.relationshipPresets.map((p) => ({ ...p, custom: true }))];
+
+ACTIONS['edit-rel'] = (el) => {
+  const cur = relationshipOf(curWorld(), el.dataset.id);
+  S.draft = { charId: el.dataset.id, name: cur?.name || '', description: cur?.description || '', savePreset: false };
+  S.modalRedraw = drawRelModal;
+  drawRelModal();
+};
+
+function drawRelModal() {
+  const w = curWorld();
+  const d = S.draft;
+  const c = getChar(d.charId);
+  const html = `
+    <div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>Relationship with ${esc(c.name)}</h2></div>
+    <div class="modal-body">
+      <div class="field"><span>Presets</span><div class="chips">${relPresets().map((p, i) =>
+        `<button class="chip ${p.name === d.name ? 'on' : ''}" data-act="rel-preset" data-i="${i}">${esc(p.name)}${p.custom ? `<span class="chip-x" data-act="rel-del" data-name="${esc(p.name)}" title="Delete this preset">×</span>` : ''}</button>`).join('')}</div></div>
+      ${field('Relationship name', 'name', { placeholder: 'e.g. Secret admirer, Ex, Business partner, Nemesis', max: 40 })}
+      ${field('Description', 'description', { type: 'textarea', rows: 4, placeholder: 'How do they feel about you and treat you? Or leave this empty: the AI writes it when you save.' })}
+      <div class="rel-ai"><button class="btn ghost sm" data-act="rel-ai">${I.sparkle}<span>Write description with AI</span></button><span id="rel-ai-status" class="muted"></span></div>
+      ${checkbox('Save as a reusable preset', 'savePreset', 'Adds it to the preset chips for every character.')}
+    </div>
+    <div class="modal-foot">
+      ${relationshipOf(w, c.id) ? `<button class="btn ghost sm" data-act="rel-clear">Reset to world default</button>` : ''}
+      <span class="grow"></span>
+      <button class="btn primary sm" data-act="rel-save">Save</button>
+    </div>`;
+  if ($('#modal-root .modal')) $('#modal-root .modal').innerHTML = html;
+  else openModal(html, { onClose: () => { S.modalRedraw = null; S.draft = null; } });
+}
+
+ACTIONS['rel-preset'] = (el) => {
+  const p = relPresets()[+el.dataset.i];
+  Object.assign(S.draft, { name: p.name, description: p.description });
+  drawRelModal();
+};
+
+ACTIONS['rel-del'] = (el) => {
+  Store.data.relationshipPresets = Store.data.relationshipPresets.filter((p) => p.name !== el.dataset.name);
+  Store.save();
+  drawRelModal();
+};
+
+async function writeRelDescription() {
+  const w = curWorld();
+  const status = $('#rel-ai-status');
+  if (status) status.textContent = 'Writing…';
+  try {
+    S.draft.description = await Engine.describeRelationship(w, getChar(S.draft.charId), S.draft.name.trim());
+  } finally {
+    if ($('#rel-ai-status')) $('#rel-ai-status').textContent = '';
+  }
+}
+
+ACTIONS['rel-ai'] = async (el) => {
+  if (!S.draft.name.trim()) return toast('Type a relationship name first.', 'error');
+  el.disabled = true;
+  try {
+    await writeRelDescription();
+    drawRelModal();
+  } catch (err) {
+    toast(err.message, 'error');
+    el.disabled = false;
+  }
+};
+
+ACTIONS['rel-save'] = async (el) => {
+  const w = curWorld();
+  const d = S.draft;
+  const name = d.name.trim();
+  if (!name) return toast('Give the relationship a name.', 'error');
+  if (!d.description.trim() && activeProvider()) {
+    el.disabled = true;
+    try { await writeRelDescription(); } catch (err) { el.disabled = false; return toast(err.message, 'error'); }
+  }
+  const description = d.description.trim();
+  if (d.savePreset && !relPresets().some((p) => p.name.toLowerCase() === name.toLowerCase())) {
+    Store.data.relationshipPresets.push({ name, description });
+  }
+  w.relationships[d.charId] = { name, description };
+  userActed(w);
+  Store.save();
+  closeModal();
+  toast(`${getChar(d.charId).name} is now: ${name}`, 'ok');
+  refreshWorld();
+};
+
+ACTIONS['rel-clear'] = () => {
+  const w = curWorld();
+  delete w.relationships[S.draft.charId];
+  Store.save();
+  closeModal();
+  refreshWorld();
+};
+
+function setAutoDm(charId, on) {
+  const w = curWorld();
+  if (on) w.autoDm[charId] = true; else delete w.autoDm[charId];
+  Store.save();
+  toast(on ? `${getChar(charId).name} can now message you first` : `${getChar(charId).name} will only reply to your messages`);
+}
+
+// ---------- direct messages ----------
+
+ACTIONS['open-dm'] = (el) => nav({ view: 'messages', dmId: el.dataset.id });
+
+function dmListHTML(w) {
+  const chars = worldChars(w);
+  if (!chars.length) return `<div class="empty-state"><h3>No one to message</h3><p>Add characters to this world first.</p></div>`;
+  const last = (c) => (w.dms[c.id] || []).at(-1);
+  const sorted = [...chars].sort((a, b) => (last(b)?.createdAt || 0) - (last(a)?.createdAt || 0));
+  return sorted.map((c) => {
+    const m = last(c);
+    const unread = (w.dms[c.id] || []).filter((x) => x.from !== 'user' && !x.read).length;
+    return `
+    <div class="dm-row ${unread ? 'unread' : ''}" data-act="open-dm" data-id="${c.id}">
+      ${avatarHTML(c, 48)}
+      <div class="dm-row-txt">
+        <div class="dm-row-top">${nameHTML(c)}<span class="handle">@${esc(c.handle)}</span>${m ? `<span class="sep">·</span><span class="time">${timeAgo(m.createdAt)}</span>` : ''}</div>
+        <p>${m ? `${m.from === 'user' ? 'You: ' : ''}${esc(m.text)}` : `<span class="muted">Start a conversation${w.autoDm[c.id] ? ' · can message you first' : ''}</span>`}</p>
+      </div>
+      ${unread ? '<span class="dot-unread"></span>' : ''}
+    </div>`;
+  }).join('');
+}
+
+function dmChatShellHTML(w, charId) {
+  const c = getChar(charId);
+  if (!c) return `${header('Messages', '', true)}<div class="empty-state"><h3>This account doesn't exist</h3></div>`;
+  return `
+    <div class="col-head dm-head">
+      <button class="icon-btn" data-act="back" title="Back">${I.back}</button>
+      ${avatarHTML(c, 32, true)}
+      <div><h2>${nameHTML(c)}</h2><span>@${esc(c.handle)}${relationshipOf(w, c.id) ? ' · ' + esc(relationshipOf(w, c.id).name) : ''}</span></div>
+    </div>
+    <div class="dm-intro" data-act="profile" data-pid="${c.id}">
+      ${avatarHTML(c, 64)}
+      <b>${esc(c.name)}</b><span class="handle">@${esc(c.handle)}</span>
+      ${c.bio ? `<p>${esc(c.bio)}</p>` : ''}
+    </div>
+    <div id="dm-log" class="dm-log"></div>
+    <div class="dm-compose">
+      <textarea id="dm-input" rows="1" placeholder="Start a new message" maxlength="1000"></textarea>
+      <button class="icon-btn accent" data-act="dm-send" title="Send (Enter)">${I.send}</button>
+    </div>`;
+}
+
+function refreshDmChat(w, charId) {
+  const log = $('#dm-log');
+  const c = getChar(charId);
+  if (!log || !c) return;
+  const nearBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 120;
+  const thread = w.dms[charId] || [];
+  let changed = false;
+  for (const m of thread) if (m.from !== 'user' && !m.read) { m.read = true; changed = true; }
+  if (changed) Store.save();
+  log.innerHTML = thread.map((m, i) => {
+    const mine = m.from === 'user';
+    const next = thread[i + 1];
+    const lastOfGroup = !next || next.from !== m.from || next.createdAt - m.createdAt > 5 * 60e3;
+    return `<div class="bubble-row ${mine ? 'mine' : ''}"><div class="bubble">${esc(m.text)}</div></div>${lastOfGroup ? `<div class="bubble-time ${mine ? 'mine' : ''}">${esc(fullDate(m.createdAt))}</div>` : ''}`;
+  }).join('') + `<div id="dm-typing"></div>`;
+  updateDmTyping(w);
+  if (nearBottom || changed) window.scrollTo(0, document.body.scrollHeight);
+}
+
+function updateDmTyping(w) {
+  const el = $('#dm-typing');
+  if (!el) return;
+  const on = Engine.typingIn(w.id).includes('dm:' + S.route.dmId);
+  el.innerHTML = on ? `<div class="bubble-row"><div class="bubble typing-bubble"><span class="dots"><i></i><i></i><i></i></span></div></div>` : '';
+  if (on) window.scrollTo(0, document.body.scrollHeight);
+}
+
+function sendDm() {
+  const w = curWorld();
+  const input = $('#dm-input');
+  const text = input.value.trim();
+  if (!text) return;
+  const charId = S.route.dmId;
+  dmThread(w, charId).push({ id: uid(), from: 'user', text, createdAt: Date.now(), read: true });
+  userActed(w);
+  Store.save();
+  input.value = '';
+  input.style.height = 'auto';
+  refreshWorld();
+  window.scrollTo(0, document.body.scrollHeight);
+  Engine.replyToDm(w.id, charId);
+}
+
+ACTIONS['dm-send'] = () => sendDm();
+
+// ---------- events ----------
+
+ACTIONS['event'] = () => openEventSetup(null);
+ACTIONS['event-with'] = (el) => openEventSetup(el.dataset.id);
+ACTIONS['view-event'] = (el) => { S.eventId = el.dataset.id; drawEvent(); };
+
+// The "new event" sheet: who it's with, and whether the AI or the user sets the scene.
+function openEventSetup(charId) {
+  const w = curWorld();
+  if (!activeProvider()) return toast('Connect an AI first (Main menu → AI connections).', 'error');
+  if (!worldChars(w).length) return toast('This world has no characters to meet.', 'error');
+  S.evSetup = { charId: charId || null, mode: 'ai', premise: '' };
+  S.eventId = null;
+  S.modalRedraw = drawEventSetup;
+  drawEventSetup();
+}
+
+function drawEventSetup() {
+  const w = curWorld();
+  const st = S.evSetup;
+  const open = w.events.filter((e) => !e.done && e.turns.length);
+  const chip = (id, label, inner) => `<button class="ev-who ${st.charId === id ? 'on' : ''}" data-act="ev-who" data-id="${id || ''}">${inner}<span>${esc(label)}</span></button>`;
+  const html = `
+    <div class="event-setup">
+      <div class="event-head">
+        <div>${I.sparkle}</div>
+        <div><span class="eyebrow">New event</span><h2>Meet someone in person</h2></div>
+        <span class="grow"></span>
+        <button class="icon-btn" data-act="modal-close" title="Close">${I.x}</button>
+      </div>
+      <div class="ev-setup-body">
+        ${open.length ? `<div class="ev-continue"><span class="muted">Unfinished</span>${open.map((e) => {
+          const c = getChar(e.charId) || author(w, e.charId);
+          return `<button class="ev-cont" data-act="view-event" data-id="${e.id}">${avatarHTML(c, 28)}<span>Continue with <b>${esc(c.name)}</b></span><span class="muted">${timeAgo(e.createdAt)}</span></button>`;
+        }).join('')}</div>` : ''}
+        <h3>Who with?</h3>
+        <div class="ev-who-row">
+          ${chip(null, 'Random', `<span class="ev-dice">?</span>`)}
+          ${worldChars(w).map((c) => chip(c.id, c.name.split(' ')[0], avatarHTML(c, 48))).join('')}
+        </div>
+        <h3>How does it start?</h3>
+        <div class="ev-modes">
+          <button class="ev-mode ${st.mode === 'ai' ? 'on' : ''}" data-act="ev-mode" data-mode="ai">${I.sparkle}<b>Surprise me</b><span>The AI builds a scene from what you've been doing lately.</span></button>
+          <button class="ev-mode ${st.mode === 'own' ? 'on' : ''}" data-act="ev-mode" data-mode="own">${I.edit}<b>Write my own</b><span>Describe the scene and the AI plays it out.</span></button>
+        </div>
+        ${st.mode === 'own' ? `<textarea id="ev-premise" rows="4" maxlength="2000" placeholder="Where are you, what's happening, what do you want to happen? e.g. I bump into Edgar at the midnight fish market and he's selling his poems for fries.">${esc(st.premise)}</textarea>` : ''}
+      </div>
+      <div class="event-foot"><div class="event-btns"><button class="btn primary" data-act="ev-start">${I.sparkle}<span>Start event</span></button></div></div>
+    </div>`;
+  const modal = $('#modal-root .modal.event-modal');
+  if (modal) modal.innerHTML = html;
+  else {
+    openModal(html, { wide: true, onClose: () => { S.eventId = null; S.modalRedraw = null; } });
+    $('#modal-root .modal').classList.add('event-modal');
+  }
+  $('#ev-premise')?.focus();
+}
+
+ACTIONS['ev-who'] = (el) => { S.evSetup.charId = el.dataset.id || null; drawEventSetup(); };
+ACTIONS['ev-mode'] = (el) => { S.evSetup.mode = el.dataset.mode; drawEventSetup(); };
+
+ACTIONS['ev-start'] = () => {
+  const w = curWorld();
+  const st = S.evSetup;
+  const premise = st.mode === 'own' ? st.premise.trim() : '';
+  if (st.mode === 'own' && !premise) return toast('Describe your scene first, or pick “Surprise me”.', 'error');
+  userActed(w);
+  const ev = Engine.startEvent(w.id, st.charId, { premise });
+  S.modalRedraw = null;
+  S.eventId = ev.id;
+  drawEvent();
+};
+
+function eventHTML(w, ev) {
+  const c = getChar(ev.charId) || author(w, ev.charId);
+  const paras = (t) => t.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+  const failed = !ev.busy && !ev.turns.length;
+  const ready = !ev.busy && !ev.done && !failed;
+  const lastIdx = ev.turns.length - 1;
+  const log = ev.turns.map((t, i) => {
+    if (t.role === 'user') return `<div class="ev-you"><span>You</span>${paras(t.text)}</div>`;
+    const n = t.alts?.length || 1;
+    const controls = i === lastIdx && ready
+      ? `<div class="ev-alt">
+          ${n > 1 ? `<button class="icon-btn" data-act="ev-alt" data-dir="-1" title="Previous version" ${t.alt === 0 ? 'disabled' : ''}>‹</button><span class="muted">${(t.alt ?? 0) + 1} / ${n}</span><button class="icon-btn" data-act="ev-alt" data-dir="1" title="Next version" ${t.alt === n - 1 ? 'disabled' : ''}>›</button>` : ''}
+          <button class="btn ghost sm" data-act="ev-regen">${I.refresh}<span>Regenerate</span></button>
+        </div>`
+      : '';
+    return `<div class="ev-narr ev-in">${paras(t.text)}${controls}</div>`;
+  }).join('');
+  return `
+    <div class="event">
+      <div class="event-head">
+        ${avatarHTML(c, 44)}
+        <div><span class="eyebrow">${ev.done ? 'Past event' : ev.premise ? 'Your scene' : 'Event'}</span><h2>With ${esc(c.name)}</h2></div>
+        <span class="grow"></span>
+        <button class="icon-btn" data-act="modal-close" title="Close (you can continue later)">${I.x}</button>
+      </div>
+      <div class="event-log" id="event-log">
+        ${ev.premise ? `<div class="ev-premise"><b>Your setup:</b> ${esc(ev.premise)}</div>` : ''}
+        ${log}
+        ${ev.busy ? `<div class="ev-busy"><span class="dots"><i></i><i></i><i></i></span>${ev.turns.length ? (ev.summary || ev.ended ? 'Wrapping up…' : 'The story continues…') : 'Setting the scene…'}</div>` : ''}
+        ${failed ? `<div class="ev-fail">The event couldn't start. Check your AI connection. <button class="btn light sm" data-act="event-retry">Try again</button></div>` : ''}
+        ${ev.done ? `<div class="ev-summary">${I.bookmarkFill}<div><b>${esc(c.name)} will remember:</b> ${esc(ev.summary)}</div></div>` : ''}
+      </div>
+      ${ev.done ? '' : `
+      <div class="event-foot">
+        ${ev.ended ? `<p class="muted">The scene has reached its end.</p>` : `<textarea id="event-input" rows="2" placeholder="What do you do?" ${ready ? '' : 'disabled'}>${esc(S.eventDraft || '')}</textarea>`}
+        <div class="event-btns">
+          <button class="btn ghost sm" data-act="event-end" ${ready && ev.turns.length ? '' : 'disabled'}>End event</button>
+          ${ev.ended ? '' : `<button class="btn primary sm" data-act="event-act" ${ready ? '' : 'disabled'}>Do it</button>`}
+        </div>
+      </div>`}
+    </div>`;
+}
+
+function drawEvent() {
+  const w = curWorld();
+  const ev = w?.events.find((e) => e.id === S.eventId);
+  if (!ev) { closeModal(); return; }
+  S.modalRedraw = null;
+  const modal = $('#modal-root .modal.event-modal');
+  if (modal) modal.innerHTML = eventHTML(w, ev);
+  else {
+    openModal(eventHTML(w, ev), { wide: true, onClose: () => { S.eventId = null; } });
+    $('#modal-root .modal').classList.add('event-modal');
+  }
+  const log = $('#event-log');
+  if (log) log.scrollTop = log.scrollHeight;
+  $('#event-input:not([disabled])')?.focus();
+}
+
+ACTIONS['event-act'] = () => {
+  const text = (S.eventDraft || '').trim();
+  if (!text) return $('#event-input')?.focus();
+  const w = curWorld();
+  const ev = w.events.find((e) => e.id === S.eventId);
+  if (!ev || ev.busy || ev.done || ev.ended) return; // keep the text until the narrator is ready
+  S.eventDraft = '';
+  userActed(w);
+  Engine.actInEvent(w.id, S.eventId, text);
+  drawEvent();
+};
+
+ACTIONS['ev-regen'] = () => {
+  Engine.regenEventTurn(curWorld().id, S.eventId);
+  drawEvent();
+};
+
+// Flip between generated versions of the latest narration.
+ACTIONS['ev-alt'] = (el) => {
+  const w = curWorld();
+  const ev = w.events.find((e) => e.id === S.eventId);
+  const last = ev?.turns.at(-1);
+  if (!last?.alts || ev.busy) return;
+  last.alt = clamp((last.alt ?? 0) + Number(el.dataset.dir), 0, last.alts.length - 1);
+  last.text = last.alts[last.alt].text;
+  ev.ended = last.alts[last.alt].ended;
+  Store.save();
+  drawEvent();
+};
+
+ACTIONS['event-end'] = () => {
+  const w = curWorld();
+  const id = S.eventId;
+  Engine.endEvent(w.id, id).then(() => { if (S.eventId === id) drawEvent(); });
+  drawEvent();
+};
+
+ACTIONS['event-retry'] = () => {
+  const w = curWorld();
+  const old = w.events.find((e) => e.id === S.eventId);
+  w.events = w.events.filter((e) => e !== old);
+  const ev = Engine.startEvent(w.id, old?.charId, { premise: old?.premise || '' });
+  S.eventId = ev.id;
+  drawEvent();
+};
+
+function eventsListHTML(w, charId) {
+  const evs = w.events.filter((e) => e.charId === charId).reverse();
+  if (!evs.length) return `<div class="empty-state"><h3>No events yet</h3><p>Press the ✦ button above to meet ${esc(getChar(charId)?.name || 'them')} away from Squawk.</p></div>`;
+  return evs.map((e) => `
+    <div class="ev-card" data-act="view-event" data-id="${e.id}">
+      <span class="muted">${esc(fullDate(e.createdAt))}${e.done ? '' : ' · in progress'}</span>
+      <p>${esc(e.summary || e.turns[0]?.text.slice(0, 180) || 'Not started')}</p>
+    </div>`).join('');
+}
+
+function feelingsHTML(w, c) {
+  const a = bondOf(w, c.id).affinity;
+  const b = bondOf(w, c.id);
+  const pos = (a + 100) / 2; // 0..100 across the track, 50 = neutral
+  const lo = Math.min(pos, 50), hi = Math.max(pos, 50);
+  return `
+  <div class="feel">
+    <div class="feel-top"><span>Feelings toward you</span><b class="${a > 0 ? 'pos' : a < 0 ? 'neg' : ''}">${fmtAffinity(a)} · ${feelingLabel(a)}</b></div>
+    <div class="feel-track" title="${fmtAffinity(a)}">
+      <span class="feel-dim" style="left:0;width:${lo}%"></span>
+      <span class="feel-dim" style="left:${hi}%;right:0"></span>
+      <span class="feel-mid"></span>
+      <span class="feel-knob" style="left:${pos}%"></span>
+    </div>
+    <div class="feel-scale"><span>-100%</span><span>0</span><span>+100%</span></div>
+    ${b.thought ? `<p class="feel-thought">Latest thought: "${esc(b.thought)}"</p>` : ''}
+  </div>`;
+}

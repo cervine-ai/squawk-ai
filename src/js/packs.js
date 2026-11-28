@@ -24,21 +24,22 @@ function exportWorld(w) {
 
 const slug = (s) => String(s || 'squawk').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'squawk';
 
-async function savePack(filename, pack) {
+// folder: on the phone, a subfolder of Downloads to save into (desktop shows a Save dialog instead).
+async function savePack(filename, pack, folder) {
   const text = JSON.stringify({ format: PACK_FORMAT, version: 1, exportedAt: new Date().toISOString(), ...pack }, null, 1);
-  const res = await window.squawk.saveFile(filename, text);
+  const res = await window.squawk.saveFile(filename, text, { folder });
   if (!res.ok) return toast('Export failed: ' + res.error, 'error');
   if (!res.value) return; // save dialog cancelled
-  toast(window.squawk.mobile ? `Saved to Downloads/${filename}` : `Exported to ${res.value}`, 'ok');
+  toast(`${window.squawk.mobile ? 'Saved to' : 'Exported to'} ${res.value}`, 'ok');
 }
 
 ACTIONS['export-char'] = (el) => {
   const c = getChar(el.dataset.id);
-  savePack(`${slug(c.name)}.character.squawk.json`, { kind: 'characters', characters: [exportCharacter(c)], world: null });
+  savePack(`${slug(c.name)}.character.squawk.json`, { kind: 'characters', characters: [exportCharacter(c)], world: null }, 'Characters');
 };
 
 ACTIONS['export-all-chars'] = () =>
-  savePack('characters.squawk.json', { kind: 'characters', characters: Store.data.characters.map(exportCharacter), world: null });
+  savePack('characters.squawk.json', { kind: 'characters', characters: Store.data.characters.map(exportCharacter), world: null }, 'Characters');
 
 ACTIONS['world-export'] = (el) => {
   const w = getWorld(el.dataset.id);

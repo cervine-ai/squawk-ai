@@ -3,9 +3,13 @@
   "appName": "Squawk AI",
   "webDir": "www",
   "backgroundColor": "#000000",
+  "loggingBehavior": "none",
   "plugins": {
     "CapacitorHttp": {
       "enabled": true
+    },
+    "SystemBars": {
+      "style": "DARK"
     }
   }
 }

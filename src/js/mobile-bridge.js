@@ -75,14 +75,26 @@
       window.SquawkProviders.chat(provider, await keyFor(provider?.id), messages, temperature)),
     listModels: wrap(async (provider) => window.SquawkProviders.listModels(provider, await keyFor(provider?.id))),
     listAvatars: wrap(async () => (await localFetch('../assets/avatars/credits.json')).json()),
-    // Export: a normal download, which Android saves to the Downloads folder.
-    saveFile: wrap(async (name, text) => {
+    // Export into Download/ (or Download/<folder>/) through the app's FileSaver plugin.
+    // The Android WebView silently ignores browser-style downloads, so the app never uses them;
+    // they're only for testing in a plain browser. Resolves to the path shown to the user.
+    saveFile: wrap(async (name, text, { folder = '' } = {}) => {
+      const saver = window.squawk.nativePlugin('FileSaver');
+      if (saver) {
+        try {
+          return (await saver.saveToDownloads({ folder, name, text })).path;
+        } catch (err) {
+          if (err?.code === 'UNAVAILABLE') throw new Error('Exporting files needs Android 10 or newer.');
+          throw err;
+        }
+      }
+      if (window.Capacitor?.isNativePlatform?.()) throw new Error('Exporting is not available in this build.');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
       a.download = name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      return name;
+      return `Download/${name}`;
     }),
     // Native plugins (only inside the Android app). Capacitor's core script registers them.
     nativePlugin: (name) => {

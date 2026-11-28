@@ -1,7 +1,7 @@
 {
   "name": "squawk-ai",
   "productName": "Squawk AI",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "A social network where every other account is an AI character.",
   "main": "main.js",
   "author": "Squawk AI",
@@ -12,7 +12,8 @@
     "dist": "electron-builder --win",
     "mobile:web": "node scripts/build-mobile.js",
     "mobile:sync": "node scripts/build-mobile.js && npx cap sync android",
-    "mobile:apk": "node scripts/build-mobile.js && npx cap sync android && cd android && gradlew.bat assembleDebug"
+    "mobile:apk": "node scripts/build-mobile.js && npx cap sync android && cd android && gradlew.bat assembleDebug",
+    "mobile:release": "node scripts/release-android.js"
   },
   "build": {
     "appId": "ai.squawk.desktop",

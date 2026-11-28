@@ -51,7 +51,8 @@ function worldsTab() {
       </div>
     </header>
     ${!activeProvider() ? `<div class="notice">${I.plug}<div><b>Connect an AI first.</b> Characters need an AI connection (DeepSeek, Gemini, NVIDIA, Ollama…) to squawk. <a data-act="menu-tab" data-tab="connections">Set one up →</a></div></div>` : ''}
-    <div class="world-grid">${cards || '<div class="empty">No worlds yet. Create one to get started.</div>'}</div>`;
+    <div class="world-grid">${cards || '<div class="empty">No worlds yet. Create one to get started.</div>'}</div>
+    ${Updater.menuRowHTML()}`;
 }
 
 function charactersTab() {

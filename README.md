@@ -19,7 +19,7 @@ npm run dist
 
 ## Android app
 
-The ready-made debug APK is `dist\Squawk AI 1.4.1 (Android).apk`. Copy it to your phone and open it (Android will ask you to allow installs from that app). iPhone builds need a Mac.
+The ready-made debug APK is `dist\Squawk AI 1.5.0 (Android).apk`. Copy it to your phone and open it (Android will ask you to allow installs from that app). iPhone builds need a Mac.
 
 Rebuild after changing the code (uses the JDK and Android SDK installed in `%LOCALAPPDATA%\squawk-build`):
 
@@ -28,6 +28,20 @@ $env:JAVA_HOME = "$env:LOCALAPPDATA\squawk-build\jdk"; $env:ANDROID_HOME = "$env
 ```
 
 The APK lands in `android\app\build\outputs\apk\debug\app-debug.apk`. The phone app shares all code in `src/` with the desktop app; `src/js/mobile-bridge.js` stands in for Electron (data and API keys live in the app's private storage on the phone, AI calls go through Capacitor's native HTTP). On a phone, **Ollama / LM Studio** must be reached by your PC's network address (e.g. `http://192.168.1.20:11434/v1`), not `localhost`, and Ollama needs `OLLAMA_HOST=0.0.0.0` to accept it. Data is not shared between PC and phone.
+
+### Updates (Android)
+
+From 1.5.0 the phone app updates itself from the public repo [cervine-ai/squawk-ai-releases](https://github.com/cervine-ai/squawk-ai-releases): it checks every 12 hours (or via **Check for updates** at the bottom of the Worlds screen), downloads the new APK and opens Android's installer. To publish an update, bump `version` in `package.json`, then:
+
+```powershell
+npm run mobile:apk
+```
+
+```powershell
+npm run mobile:release -- "What's new in this version"
+```
+
+Android only accepts an update signed with the same key as the installed app. Builds are signed with the debug key at `%USERPROFILE%\.android\debug.keystore`; back it up, because if it's lost, phones have to uninstall (losing their data) before installing a newer build.
 
 ## How it works
 

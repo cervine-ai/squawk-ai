@@ -827,3 +827,18 @@ textarea { resize: vertical; line-height: 1.4; }
 .event-btn { background: linear-gradient(135deg, #7856ff, #f91880); color: #fff; border: 0; }
 .event-btn:hover:not(:disabled) { filter: brightness(1.1); box-shadow: 0 4px 18px rgba(249, 24, 128, 0.35); }
 .event-btn .ic { color: #fff; }
+
+/* in-app updates (Android) */
+.app-version { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 28px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; color: var(--muted); font-size: 14px; }
+.app-version b { color: var(--text); }
+.update-body p { line-height: 1.45; }
+.update-notes { max-height: 40vh; overflow-y: auto; white-space: pre-wrap; padding: 10px 12px; border-radius: 10px; background: var(--bg2); font-size: 14px; color: #c4c8cb; }
+.update-bar { height: 10px; border-radius: 5px; background: var(--bg3); overflow: hidden; margin-top: 12px; }
+.update-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), #7856ff); transition: width 0.2s; }
+.update-steps { margin: 0 0 8px; padding-left: 20px; line-height: 1.7; }
+.modal-back:has(.update-modal) { align-items: center; }
+@media (max-width: 700px) {
+  .update-modal .modal-foot { flex-wrap: wrap; }
+  .update-modal .modal-foot .btn { flex: 1 1 auto; }
+  .update-modal .modal-foot .grow { display: none; }
+}

@@ -84,11 +84,17 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       return name;
     }),
+    // Native plugins (only inside the Android app). Capacitor's core script registers them.
+    nativePlugin: (name) => {
+      if (!window.Capacitor?.isNativePlatform?.() || !window.capacitorExports) return null;
+      return (plugins[name] ||= window.capacitorExports.registerPlugin(name));
+    },
   };
+  const plugins = {};
 
   // Android back button: close whatever is on top, then step back through the app.
   document.addEventListener('DOMContentLoaded', () => {
-    const App = window.Capacitor?.Plugins?.App;
+    const App = window.squawk.nativePlugin('App');
     if (!App) return;
     App.addListener('backButton', () => {
       if (document.querySelector('.popover')) return closePopover();

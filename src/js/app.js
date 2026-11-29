@@ -74,7 +74,12 @@ function emit(type, p) {
     refreshWorld();
     return;
   }
-  if (type === 'event') { if (inWorld(p.worldId) && S.eventId === p.eventId) drawEvent(); return; }
+  if (type === 'event') {
+    if (!inWorld(p.worldId)) return;
+    if (S.eventId === p.eventId) drawEvent();
+    if (S.route.view === 'messages' && S.route.dmId) refreshWorld(); // quest cards in the chat
+    return;
+  }
   if (type === 'dm') {
     if (!inWorld(p.worldId)) return;
     const viewing = S.route.view === 'messages' && S.route.dmId === p.charId;
@@ -186,7 +191,8 @@ document.addEventListener('keydown', (e) => {
     submitComposer(t.dataset.composerText);
   }
   if (e.key === 'Enter' && !e.shiftKey && t.id === 'dm-input') { e.preventDefault(); sendDm(); }
-  if (e.key === 'Enter' && !e.shiftKey && t.id === 'event-input') { e.preventDefault(); ACTIONS['event-act'](); }
+  // On a phone the keyboard's Enter key adds a line break; "Do it" sends.
+  if (e.key === 'Enter' && !e.shiftKey && t.id === 'event-input' && !window.squawk.mobile) { e.preventDefault(); ACTIONS['event-act'](); }
   if (e.key === 'Enter' && t.id === 'story-input') { e.preventDefault(); sendStoryComment(); }
   if (e.key === 'Enter' && t.id === 'side-q') {
     const q = t.value.trim();

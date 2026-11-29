@@ -641,13 +641,14 @@ ACTIONS['save-profile'] = () => {
 // ---------- log ----------
 
 function logHTML(w) {
-  if (!w.log.length) return `<div class="empty-state"><h3>Nothing logged yet</h3><p>Every time you squawk, reply or finish an event, each character's change in feelings, new status and private thought shows up here.</p></div>`;
+  if (!w.log.length) return `<div class="empty-state"><h3>Nothing logged yet</h3><p>Every time you squawk, reply, message someone or finish an event, each character's change in feelings, new status and private thought shows up here.</p></div>`;
   return [...w.log].reverse().map((l) => {
-    const label = l.label || (l.kind === 'event' ? 'You finished an event' : l.kind === 'reply' ? 'You replied' : 'You squawked');
+    const dmWith = l.kind === 'dm' && (getChar(l.dmId) || author(w, l.dmId));
+    const label = l.label || (l.kind === 'event' ? 'You finished an event' : l.kind === 'reply' ? 'You replied' : dmWith ? `You messaged ${dmWith.name}` : 'You squawked');
     const quoted = !l.label || l.kind === 'viral' || l.kind === 'cancel';
-    const icon = { event: I.sparkle, activity: I.life, card: I.cards, action: I.heart, viral: I.views, cancel: I.x, comeback: I.refresh }[l.kind] || I.feather;
+    const icon = { event: I.sparkle, quest: I.quest, dm: I.mail, activity: I.life, card: I.cards, action: I.heart, viral: I.views, cancel: I.x, comeback: I.refresh }[l.kind] || I.feather;
     const statChips = STATS.filter((x) => l.stats?.[x.k]).map((x) => `<span class="delta ${l.stats[x.k] > 0 ? 'pos' : 'neg'}">${l.stats[x.k] > 0 ? '+' : ''}${l.stats[x.k]} ${x.label}</span>`).join('');
-    const link = l.kind === 'event' ? `data-act="view-event" data-id="${l.eventId}"` : findSq(w, l.squawkId) ? `data-act="open" data-id="${l.squawkId}"` : '';
+    const link = l.eventId ? `data-act="view-event" data-id="${l.eventId}"` : l.dmId ? `data-act="open-dm" data-id="${l.dmId}"` : findSq(w, l.squawkId) ? `data-act="open" data-id="${l.squawkId}"` : '';
     const rows = l.entries.map((e) => {
       const c = getChar(e.charId) || author(w, e.charId);
       const cls = e.delta > 0 ? 'pos' : e.delta < 0 ? 'neg' : 'zero';

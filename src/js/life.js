@@ -54,6 +54,7 @@ const ACHIEVEMENTS = [
   { id: 'glow_up', name: 'Glow Up', desc: 'Get your Looks to 95%.', test: (w) => w.stats.looks >= 95 },
   { id: 'pure_joy', name: 'Pure Joy', desc: 'Get your Happiness to 95%.', test: (w) => w.stats.happiness >= 95 },
   { id: 'rock_bottom', name: 'Rock Bottom', desc: 'Let your Happiness fall to 5% or less.', test: (w) => w.stats.happiness <= 5 },
+  { id: 'adventurer', name: 'Adventurer', desc: 'Complete a quest with someone.', test: (w) => w.events.some((e) => e.quest && e.outcome === 'success') },
   { id: 'storyteller', name: 'Storyteller', desc: 'Finish 10 events.', test: (w) => w.events.filter((e) => e.done).length >= 10 },
   { id: 'decisive', name: 'Decision Maker', desc: 'Make 25 choices on choice cards.', test: (w) => (w.counters.cards || 0) >= 25 },
 ];
@@ -153,7 +154,7 @@ const Life = (() => {
 
   // fx: { effects: {stat: -15..15}, followers, feeling }. Gains are scaled by difficulty and
   // traits, losses by difficulty. Logs the change and checks milestones.
-  function apply(w, fx = {}, { kind, label, text = '', charId = null, damp = false, status = '', thought = '', free = false } = {}) {
+  function apply(w, fx = {}, { kind, label, text = '', charId = null, damp = false, status = '', thought = '', free = false, eventId = null } = {}) {
     const d = difficultyOf(w);
     const stats = {};
     for (const { k } of STATS) {
@@ -185,7 +186,7 @@ const Life = (() => {
       entries.push({ charId, delta: b.affinity - before, affinity: b.affinity, status, thought });
     }
     const followers = w.user.followers - f;
-    w.log.push({ id: uid(), createdAt: Date.now(), kind, label, text, squawkId: null, eventId: null, entries, followers, stats, read: false, quiet: true });
+    w.log.push({ id: uid(), createdAt: Date.now(), kind, label, text, squawkId: null, eventId, entries, followers, stats, read: false, quiet: true });
     if (w.log.length > 300) w.log.splice(0, w.log.length - 300);
     if (fx.achievement) unlockWorld(w, fx.achievement);
     check(w);
@@ -274,10 +275,11 @@ const Life = (() => {
   function afterReaction(w, entries, trigger, achievement) {
     if (achievement) unlockWorld(w, achievement);
     const sum = entries.reduce((n, e) => n + e.delta, 0);
-    w.stats.clout = clamp(w.stats.clout + clamp(Math.round(sum / 8), -3, 3), 0, 100);
+    const pub = trigger.kind !== 'event' && trigger.kind !== 'dm'; // only public squawks move clout and fame
+    if (trigger.kind !== 'dm') w.stats.clout = clamp(w.stats.clout + clamp(Math.round(sum / 8), -3, 3), 0, 100);
     w.stats.happiness = clamp(w.stats.happiness + clamp(Math.round(sum / 10), -2, 2), 0, 100);
     const fm = w.fame;
-    if (trigger.kind !== 'event') {
+    if (pub) {
       if (sum <= -5) { fm.negStreak++; fm.posStreak = 0; } else if (sum >= 5) { fm.posStreak++; fm.negStreak = 0; }
       if (!fm.cancelled && entries.length >= 2 && (sum <= -25 || fm.negStreak >= 3)) cancel(w, trigger);
       else if (fm.cancelled && Date.now() - fm.cancelledAt > 60_000 && (sum >= 20 || fm.posStreak >= 3)) comeback(w);

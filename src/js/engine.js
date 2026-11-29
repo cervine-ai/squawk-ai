@@ -383,7 +383,15 @@ const Engine = (() => {
     });
   }
 
-  const replyToDm = (worldId, charId) => enqueue(() => sendDm(worldId, charId));
+  // The character answers, then reacts privately to what the user wrote (logged like squawks).
+  const replyToDm = (worldId, charId) => enqueue(async () => {
+    await sendDm(worldId, charId);
+    const w = getWorld(worldId);
+    const fresh = (w?.dms[charId] || []).filter((m) => m.from === 'user' && !m.logged);
+    if (!fresh.length) return; // an earlier reply already covered these messages
+    for (const m of fresh) m.logged = true;
+    await react(worldId, { kind: 'dm', text: fresh.map((m) => m.text).join('\n'), charIds: [charId] });
+  });
   const startDm = (worldId, charId) => enqueue(() => sendDm(worldId, charId, { initiate: true }));
 
   // ---------- relationships ----------
@@ -398,7 +406,7 @@ const Engine = (() => {
 
   // ---------- events ----------
 
-  function narratorSystem(w, c) {
+  function narratorSystem(w, c, ev) {
     const u = w.user;
     const rel = relationshipOf(w, c.id);
     return [
@@ -409,6 +417,7 @@ const Engine = (() => {
       rel && `## ${c.name}'s relationship with the player: ${rel.name}\n${rel.description || ''}`,
       `## ${c.name}'s feelings toward the player: ${fmtAffinity(bondOf(w, c.id).affinity)} (${feelingLabel(bondOf(w, c.id).affinity)}) on a -100% to +100% scale.`,
       Life.userStateBlock(w),
+      ev?.quest && `## This scene is a quest\n${ev.quest.title ? `Quest: ${ev.quest.title}\nGoal: ${ev.quest.goal}` : 'You will define the quest from their private chat.'}\nThe player and ${c.name} are really doing it together, in person. Give it real obstacles, danger or stakes that fit the world, and let the player's choices decide how it goes: good ideas help, bad ones cost them. ${c.name} helps in their own way and has opinions. Keep it moving toward the goal; it should be won or lost within about 6-10 exchanges.`,
       worldTone(w),
       `Write vivid but concise prose in present tense. Output only the narration: no headings, no lists, no notes.`,
       HUMAN_RULES,
@@ -419,26 +428,53 @@ const Engine = (() => {
   function eventMessages(w, ev, c, mode) {
     const u = w.user;
     const activity = userActivity(w, 10);
-    const dms = (w.dms[c.id] || []).slice(-8).map((m) => `- ${m.from === 'user' ? u.name : c.name}: ${m.text}`).join('\n');
+    const dms = (w.dms[c.id] || []).slice(ev.quest ? -16 : -8).map((m) => `- ${m.from === 'user' ? u.name : c.name}: ${m.text}`).join('\n');
     const mem = memories(w, c);
     const opening = [
       activity ? `Recent things @${u.handle} did on Squawk (newest first):\n${activity}` : `@${u.handle} hasn't squawked much yet.`,
       dms && `Recent private messages between ${c.name} and ${u.name}:\n${dms}`,
       mem && `Earlier in-person events between them:\n${mem}`,
-      ev.premise
+      ev.quest
+        ? ev.quest.title
+          ? `The quest: "${ev.quest.title}". Goal: ${ev.quest.goal}\n\nWrite the opening of this quest: 80-150 words, second person, present tense, with ${c.name} there, acting and speaking in character, setting up the goal and the first challenge. End with a question asking the player what they do, phrased your own way.`
+          : `Turn what ${c.name} and the player were talking about in their private messages into a quest the two of them now actually go on together, in person: a plan they made, a dare, a mission, a place they wanted to go, something they wanted to do. If they made a concrete plan (like raiding a dungeon), that plan IS the quest. If nothing in the chat suits, invent an adventure that fits their relationship and the world.\n\nFirst line, exactly in this format:\nQUEST: <quest name, max 6 words> | <the goal, one sentence>\nThen a blank line, then the opening of the quest: 80-150 words, second person, present tense, with ${c.name} there, acting and speaking in character, setting up the goal and the first challenge. End with a question asking the player what they do, phrased your own way.`
+        : ev.premise
         ? `The player wrote this setup for the scene. Follow it closely and don't contradict it:\n---
 ${ev.premise}
 ---\n\nWrite the opening of this in-person event between ${c.name} and the player. 70–140 words, second person, present tense, with ${c.name} acting and speaking in character. End with a question asking the player what they do, phrased your own way.`
         : `Write the opening of an in-person event — a scene away from Squawk — between ${c.name} and the player, somewhere in ${w.name}. It must be sparked by something specific the player actually did above (refer to it concretely); if they've done little, build it from their relationship or bio instead. 70–140 words, second person, present tense, with ${c.name} acting and speaking in character. Vary the setup — don't open with a stock line like "${c.name} has been noticing…". End with a question asking the player what they do, phrased your own way.`,
     ].filter(Boolean).join('\n\n');
-    const msgs = [{ role: 'system', content: narratorSystem(w, c) }, { role: 'user', content: opening }];
+    const msgs = [{ role: 'system', content: narratorSystem(w, c, ev) }, { role: 'user', content: opening }];
     for (const t of ev.turns) msgs.push({ role: t.role === 'user' ? 'user' : 'assistant', content: t.role === 'user' ? `What I do: ${t.text}` : t.text });
     if (mode === 'continue') {
-      msgs[msgs.length - 1].content += `\n\n(Continue the scene in 50–120 words, showing how ${c.name} and the world react. End by asking what I do next — or, if the scene has reached a natural ending, finish with "(The End)".)`;
+      msgs[msgs.length - 1].content += ev.quest
+        ? `\n\n(Continue the quest in 50–120 words, showing how ${c.name} and the world react. End by asking what I do next. When the goal is clearly reached, finish with "(Quest complete)" instead; if it is clearly lost, finish with "(Quest failed)".)`
+        : `\n\n(Continue the scene in 50–120 words, showing how ${c.name} and the world react. End by asking what I do next — or, if the scene has reached a natural ending, finish with "(The End)".)`;
     } else if (mode === 'summary') {
       msgs.push({ role: 'user', content: `(Out of character: summarise what happened in this event in ONE sentence of at most 35 words, past tense, naming ${c.name} and ${u.name}. Output only the sentence.)` });
     }
     return msgs;
+  }
+
+  // How a narration ends: "(The End)" for a scene, "(Quest complete)" / "(Quest failed)" for a quest.
+  const ENDING = /\((the end|quest complete|quest failed)\)\s*$/i;
+  function ending(text) {
+    const m = ENDING.exec(text);
+    if (!m) return { text, ended: false, outcome: null };
+    const k = m[1].toLowerCase();
+    return { text: text.replace(ENDING, '').trim(), ended: true, outcome: k === 'quest complete' ? 'success' : k === 'quest failed' ? 'failure' : null };
+  }
+
+  // A new quest's opening starts with "QUEST: name | goal"; store it and return the rest.
+  function takeQuestLine(ev, text, c) {
+    const m = /^[^\n]*?QUEST\W*:\s*([^|\n]+?)\s*\|\s*([^\n]+)/i.exec(text);
+    if (m) {
+      ev.quest.title = humanize(m[1]).replace(/^["'*]+|["'*]+$/g, '').trim().slice(0, 60);
+      ev.quest.goal = humanize(m[2]).replace(/^["'*]+|["'*]+$/g, '').trim().slice(0, 240);
+      text = text.slice(m.index + m[0].length).trim();
+    }
+    ev.quest.title ||= `A quest with ${c.name}`;
+    return text;
   }
 
   // Pick who an event happens with: favour characters the user interacts with.
@@ -452,17 +488,20 @@ ${ev.premise}
     return chars.find((c) => (r -= weight(c)) < 0) || chars[0];
   }
 
-  function startEvent(worldId, charId, { premise = '' } = {}) {
+  // quest: the AI turns the DM conversation with this character into a quest they go on together.
+  function startEvent(worldId, charId, { premise = '', quest = false } = {}) {
     const w = getWorld(worldId);
     const c = charId ? getChar(charId) : eventPartner(w);
     if (!c) return null;
     const ev = { id: uid(), charId: c.id, premise: premise.trim().slice(0, 2000), turns: [], summary: '', createdAt: Date.now(), done: false, ended: false, busy: true };
+    if (quest) { ev.quest = { title: '', goal: '' }; ev.outcome = null; }
     w.events.push(ev);
     Store.save();
     enqueue(async () => {
       try {
-        const text = humanize(await raw(eventMessages(w, ev, c, 'open')));
-        ev.turns.push({ role: 'narrator', text });
+        let text = await raw(eventMessages(w, ev, c, 'open'));
+        if (ev.quest && !ev.quest.title) text = takeQuestLine(ev, text, c);
+        ev.turns.push({ role: 'narrator', text: humanize(text) });
       } finally {
         ev.busy = false;
         Store.save();
@@ -480,9 +519,9 @@ ${ev.premise}
     emit('event', { worldId, eventId });
     enqueue(async () => {
       try {
-        let out = humanize(await raw(eventMessages(w, ev, c, 'continue')));
-        if (/\(the end\)\s*$/i.test(out)) { ev.ended = true; out = out.replace(/\(the end\)\s*$/i, '').trim(); }
-        ev.turns.push({ role: 'narrator', text: out });
+        const e = ending(humanize(await raw(eventMessages(w, ev, c, 'continue'))));
+        if (e.ended) { ev.ended = true; if (ev.quest) ev.outcome = e.outcome; }
+        ev.turns.push({ role: 'narrator', text: e.text });
       } finally {
         ev.busy = false;
         Store.save();
@@ -502,17 +541,45 @@ ${ev.premise}
     }
     ev.busy = true;
     return enqueue(async () => {
+      let res = null;
       try {
-        ev.summary = humanize(await raw(eventMessages(w, ev, c, 'summary'), 0.3)).split('\n')[0].slice(0, 300);
+        if (ev.quest) {
+          res = await json(questEndMessages(w, ev, c), 0.6);
+          ev.summary = str(res.summary, 300).split('\n')[0] || `${w.user.name} and ${c.name} went on a quest: ${ev.quest.title}.`;
+          ev.outcome ||= ['success', 'failure'].includes(res.outcome) ? res.outcome : 'unfinished';
+        } else {
+          ev.summary = humanize(await raw(eventMessages(w, ev, c, 'summary'), 0.3)).split('\n')[0].slice(0, 300);
+        }
         ev.done = true;
       } finally {
         ev.busy = false;
         Store.save();
         emit('event', { worldId, eventId });
       }
-      if (ev.done) await react(worldId, { kind: 'event', eventId: ev.id, text: ev.summary, charIds: [c.id] });
+      if (!ev.done) return;
+      if (ev.quest) {
+        const label = `${{ success: 'Quest complete', failure: 'Quest failed' }[ev.outcome] || 'Quest abandoned'}: ${ev.quest.title}`;
+        Life.apply(w, res, { kind: 'quest', label, text: ev.summary, charId: c.id, eventId: ev.id, status: str(res.status, 70), thought: str(res.thought, 220) });
+      } else {
+        await react(worldId, { kind: 'event', eventId: ev.id, text: ev.summary, charIds: [c.id] });
+      }
       if (Math.random() < 0.6) await genPost(worldId, c.id, `Something just happened between you and @${w.user.handle} in person: ${ev.summary} You might squawk about it — openly or vaguely — or about how you feel now.`);
     });
+  }
+
+  // Asks how a quest turned out and what it did to the player and their companion (JSON).
+  function questEndMessages(w, ev, c) {
+    const u = w.user;
+    const known = ev.outcome ? `It ended in ${ev.outcome}.` : ev.ended ? '' : 'The player stopped here, before the end.';
+    const ach = Life.achievementAsk(w, 'json');
+    return [...eventMessages(w, ev, c, 'result'), { role: 'user', content: `(Out of character: the quest "${ev.quest.title}" is over. ${known} Return ONLY a JSON object, no markdown, with these keys:
+"outcome": "success" if the goal was reached, "failure" if it was lost, "unfinished" if they stopped before either
+"summary": ONE sentence, at most 35 words, past tense, naming ${c.name} and ${u.name}, saying what they did and how it ended
+"effects": how it changed the player, each from -15 to 15, mostly 0: {"happiness": 0, "health": 0, "smarts": 0, "looks": 0, "clout": 0}
+"followers": followers won or lost if word got around, from -200 to 400 (0 if nobody would know)
+"feeling": how ${c.name}'s feelings toward the player changed, from -15 to 15
+"status": ${c.name}'s new Squawk status, max 8 words
+"thought": ${c.name}'s private thought about the player now, first person, max 20 words${ach ? `\n"achievement": see below\n\n${ach}` : ''})` }];
   }
 
   // ---------- NPCs ----------
@@ -601,6 +668,10 @@ ${ev.premise}
     let what;
     if (trigger.kind === 'event') {
       what = `@${u.handle} just spent time in person with ${chars[0].name}. What happened: ${trigger.text}`;
+    } else if (trigger.kind === 'dm') {
+      const c = chars[0];
+      const chat = (w.dms[c.id] || []).slice(-8).map((m) => `- ${m.from === 'user' ? u.name : c.name}: ${m.text}`).join('\n');
+      what = `@${u.handle} just sent ${c.name} a private message (a DM only ${c.name} can see). The end of their chat, newest last:\n${chat}\n\nReact to what @${u.handle} wrote most recently.`;
     } else {
       const sq = findSq(w, trigger.squawkId);
       const parent = sq?.parentId && findSq(w, sq.parentId);
@@ -655,19 +726,20 @@ ${ev.premise}
     // Followers follow the mood: liked moves win some, disliked ones lose some.
     const sum = entries.reduce((n, e) => n + e.delta, 0);
     const f = w.user.followers || 0;
-    let followers = trigger.kind === 'event'
+    let followers = trigger.kind === 'dm' ? 0 // private: nobody else saw it
+      : trigger.kind === 'event'
       ? Math.round(sum * 0.4)
       : Math.round(sum * 1.2 + randInt(0, 4) + Math.sqrt(f) * rand(0, 0.6));
     followers = Math.round(followers * (followers >= 0 ? d.gain : d.hit));
     w.user.followers = Math.max(0, f + followers);
-    w.log.push({ id: uid(), createdAt: Date.now(), kind: trigger.kind, text: trigger.text, squawkId: trigger.squawkId || null, eventId: trigger.eventId || null, entries, followers, read: false });
+    w.log.push({ id: uid(), createdAt: Date.now(), kind: trigger.kind, text: trigger.text, squawkId: trigger.squawkId || null, eventId: trigger.eventId || null, dmId: trigger.kind === 'dm' ? chars[0].id : null, entries, followers, read: false });
     if (w.log.length > 300) w.log.splice(0, w.log.length - 300);
     Life.afterReaction(w, entries, trigger, /^\W*ACHIEVEMENT\W*:\s*(.+)$/im.exec(out)?.[1]);
     Store.save();
     emit('log', { worldId });
 
     // Sometimes the most affected character posts a story about it.
-    if (w.interaction.stories !== false && Math.random() < 0.4) {
+    if (trigger.kind !== 'dm' && w.interaction.stories !== false && Math.random() < 0.4) {
       const top = [...entries].sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))[0];
       const what = trigger.kind === 'event' ? `what just happened with @${w.user.handle} in person: ${trigger.text}` : `@${w.user.handle}'s squawk: "${trigger.text}"`;
       enqueue(() => genStory(worldId, top.charId, `You just reacted to ${what}. Your private thought: "${top.thought}".`));
@@ -687,14 +759,13 @@ ${ev.premise}
       try {
         const before = { ...ev, turns: ev.turns.slice(0, -1) };
         const mode = before.turns.length ? 'continue' : 'open';
-        let out = humanize(await raw(eventMessages(w, before, c, mode), 1));
-        let ended = false;
-        if (/\(the end\)\s*$/i.test(out)) { ended = true; out = out.replace(/\(the end\)\s*$/i, '').trim(); }
-        last.alts ||= [{ text: last.text, ended: Boolean(ev.ended) }];
-        last.alts.push({ text: out, ended });
+        const { text: out, ended, outcome } = ending(humanize(await raw(eventMessages(w, before, c, mode), 1)));
+        last.alts ||= [{ text: last.text, ended: Boolean(ev.ended), outcome: ev.outcome || null }];
+        last.alts.push({ text: out, ended, outcome });
         last.alt = last.alts.length - 1;
         last.text = out;
         ev.ended = ended;
+        if (ev.quest) ev.outcome = outcome;
       } finally {
         ev.busy = false;
         Store.save();

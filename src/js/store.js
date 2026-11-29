@@ -136,6 +136,7 @@ function newLife() {
     traits: [], traitsAsked: false, achievements: {}, worldAchievements: [], counters: {}, blocked: {},
     fame: { verified: false, cancelled: false, cancelledAt: 0, negStreak: 0, posStreak: 0 },
     pendingCard: null, news: [], lastNewsAt: 0, activityLog: {},
+    dmLog: true, // user DMs carry `logged` once a reaction covered them
   };
 }
 
@@ -163,6 +164,8 @@ function migrate(d) {
     w.bonds ??= {};
     w.log ??= [];
     w.stories ??= [];
+    // DMs from before DM reactions existed count as already logged.
+    if (!w.dmLog) for (const t of Object.values(w.dms)) for (const m of t) if (m.from === 'user') m.logged = true;
     w.user.followers ??= 0;
     w.banner ??= null;
     w.icon ??= null;

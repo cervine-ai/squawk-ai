@@ -152,6 +152,8 @@ function dmChatShellHTML(w, charId) {
       <button class="icon-btn" data-act="back" title="Back">${I.back}</button>
       ${avatarHTML(c, 32, true)}
       <div><h2>${nameHTML(c)}</h2><span>@${esc(c.handle)}${relationshipOf(w, c.id) ? ' · ' + esc(relationshipOf(w, c.id).name) : ''}</span></div>
+      <span class="grow"></span>
+      ${Life.blocked(w, c.id) ? '' : `<button class="btn sm quest-btn" data-act="dm-quest" data-id="${c.id}" title="Go on a quest with ${esc(c.name)} based on what you've been talking about">${I.quest}<span>Quest</span></button>`}
     </div>
     <div class="dm-intro" data-act="profile" data-pid="${c.id}">
       ${avatarHTML(c, 64)}
@@ -176,12 +178,16 @@ function refreshDmChat(w, charId) {
   let changed = false;
   for (const m of thread) if (m.from !== 'user' && !m.read) { m.read = true; changed = true; }
   if (changed) Store.save();
+  // Quests with this character sit in the chat at the moment they started.
+  const quests = w.events.filter((e) => e.quest && e.charId === charId);
+  let q = 0;
+  const questsUntil = (t) => { let out = ''; while (q < quests.length && quests[q].createdAt <= t) out += questCardHTML(quests[q++]); return out; };
   log.innerHTML = thread.map((m, i) => {
     const mine = m.from === 'user';
     const next = thread[i + 1];
     const lastOfGroup = !next || next.from !== m.from || next.createdAt - m.createdAt > 5 * 60e3;
-    return `<div class="bubble-row ${mine ? 'mine' : ''}"><div class="bubble">${esc(m.text)}</div></div>${lastOfGroup ? `<div class="bubble-time ${mine ? 'mine' : ''}">${esc(fullDate(m.createdAt))}</div>` : ''}`;
-  }).join('') + `<div id="dm-typing"></div>`;
+    return `${questsUntil(m.createdAt)}<div class="bubble-row ${mine ? 'mine' : ''}"><div class="bubble">${esc(m.text)}</div></div>${lastOfGroup ? `<div class="bubble-time ${mine ? 'mine' : ''}">${esc(fullDate(m.createdAt))}</div>` : ''}`;
+  }).join('') + questsUntil(Infinity) + `<div id="dm-typing"></div>`;
   updateDmTyping(w);
   if (nearBottom || changed) window.scrollTo(0, document.body.scrollHeight);
 }
@@ -212,6 +218,37 @@ function sendDm() {
 }
 
 ACTIONS['dm-send'] = () => sendDm();
+
+// ---------- quests ----------
+// A quest is an event the AI builds from your DM conversation: you and the character
+// actually go and do what you were talking about, and it can be won or lost.
+
+const openQuest = (w, charId) => w.events.find((e) => e.quest && e.charId === charId && !e.done);
+const QUEST_OUTCOME = { success: 'Complete', failure: 'Failed', unfinished: 'Abandoned' };
+
+function questCardHTML(e) {
+  const state = e.done ? QUEST_OUTCOME[e.outcome] || 'Over' : e.busy && !e.turns.length ? 'Starting…' : 'In progress';
+  return `
+  <button class="quest-card ${e.done ? e.outcome || '' : 'live'}" data-act="view-event" data-id="${e.id}">
+    ${I.quest}
+    <span class="quest-card-txt"><b>${esc(e.quest.title || 'New quest')}</b><span>${esc(e.done ? e.summary : e.quest.goal || 'Planning what you two will do…')}</span></span>
+    <span class="quest-state">${state}</span>
+  </button>`;
+}
+
+ACTIONS['dm-quest'] = (el) => {
+  const w = curWorld();
+  const id = el.dataset.id;
+  const open = openQuest(w, id);
+  if (open) { S.eventId = open.id; return drawEvent(); }
+  if (!activeProvider()) return toast('Connect an AI first (Main menu → AI connections).', 'error');
+  if (Life.blocked(w, id)) return toast(`${getChar(id)?.name || 'They'} blocked you.`, 'error');
+  userActed(w);
+  const ev = Engine.startEvent(w.id, id, { quest: true });
+  S.eventId = ev.id;
+  drawEvent();
+  refreshWorld();
+};
 
 // ---------- events ----------
 
@@ -314,22 +351,25 @@ function eventHTML(w, ev) {
     <div class="event">
       <div class="event-head">
         ${avatarHTML(c, 44)}
-        <div><span class="eyebrow">${ev.done ? 'Past event' : ev.premise ? 'Your scene' : 'Event'}</span><h2>With ${esc(c.name)}</h2></div>
+        ${ev.quest
+          ? `<div><span class="eyebrow">${ev.done ? `Quest · ${QUEST_OUTCOME[ev.outcome] || 'Over'}` : `Quest with ${esc(c.name)}`}</span><h2>${esc(ev.quest.title || 'Planning the quest…')}</h2></div>`
+          : `<div><span class="eyebrow">${ev.done ? 'Past event' : ev.premise ? 'Your scene' : 'Event'}</span><h2>With ${esc(c.name)}</h2></div>`}
         <span class="grow"></span>
         <button class="icon-btn" data-act="modal-close" title="Close (you can continue later)">${I.x}</button>
       </div>
       <div class="event-log" id="event-log">
         ${ev.premise ? `<div class="ev-premise"><b>Your setup:</b> ${esc(ev.premise)}</div>` : ''}
+        ${ev.quest?.goal ? `<div class="ev-premise"><b>Goal:</b> ${esc(ev.quest.goal)}</div>` : ''}
         ${log}
-        ${ev.busy ? `<div class="ev-busy"><span class="dots"><i></i><i></i><i></i></span>${ev.turns.length ? (ev.summary || ev.ended ? 'Wrapping up…' : 'The story continues…') : 'Setting the scene…'}</div>` : ''}
+        ${ev.busy ? `<div class="ev-busy"><span class="dots"><i></i><i></i><i></i></span>${ev.turns.length ? (ev.summary || ev.ended ? 'Wrapping up…' : 'The story continues…') : ev.quest ? 'Planning the quest from your chat…' : 'Setting the scene…'}</div>` : ''}
         ${failed ? `<div class="ev-fail">The event couldn't start. Check your AI connection. <button class="btn light sm" data-act="event-retry">Try again</button></div>` : ''}
-        ${ev.done ? `<div class="ev-summary">${I.bookmarkFill}<div><b>${esc(c.name)} will remember:</b> ${esc(ev.summary)}</div></div>` : ''}
+        ${ev.done ? `<div class="ev-summary">${I.bookmarkFill}<div><b>${ev.quest ? `${QUEST_OUTCOME[ev.outcome] || 'Over'}. ` : ''}${esc(c.name)} will remember:</b> ${esc(ev.summary)}</div></div>` : ''}
       </div>
       ${ev.done ? '' : `
       <div class="event-foot">
-        ${ev.ended ? `<p class="muted">The scene has reached its end.</p>` : `<textarea id="event-input" rows="2" placeholder="What do you do?" ${ready ? '' : 'disabled'}>${esc(S.eventDraft || '')}</textarea>`}
+        ${ev.ended ? `<p class="muted">${ev.quest ? { success: 'Quest complete! End it to see what it earned you.', failure: 'The quest has failed. End it to see what it cost you.' }[ev.outcome] || 'The quest has reached its end.' : 'The scene has reached its end.'}</p>` : `<textarea id="event-input" rows="2" placeholder="What do you do?" enterkeyhint="enter" ${ready ? '' : 'disabled'}>${esc(S.eventDraft || '')}</textarea>`}
         <div class="event-btns">
-          <button class="btn ghost sm" data-act="event-end" ${ready && ev.turns.length ? '' : 'disabled'}>End event</button>
+          <button class="btn ghost sm" data-act="event-end" ${ready && ev.turns.length ? '' : 'disabled'}>${ev.quest ? 'End quest' : 'End event'}</button>
           ${ev.ended ? '' : `<button class="btn primary sm" data-act="event-act" ${ready ? '' : 'disabled'}>Do it</button>`}
         </div>
       </div>`}
@@ -404,6 +444,7 @@ ACTIONS['ev-alt'] = (el) => {
   last.alt = clamp((last.alt ?? 0) + Number(el.dataset.dir), 0, last.alts.length - 1);
   last.text = last.alts[last.alt].text;
   ev.ended = last.alts[last.alt].ended;
+  if (ev.quest) ev.outcome = last.alts[last.alt].outcome || null;
   Store.save();
   drawEvent();
 };
@@ -419,7 +460,7 @@ ACTIONS['event-retry'] = () => {
   const w = curWorld();
   const old = w.events.find((e) => e.id === S.eventId);
   w.events = w.events.filter((e) => e !== old);
-  const ev = Engine.startEvent(w.id, old?.charId, { premise: old?.premise || '' });
+  const ev = Engine.startEvent(w.id, old?.charId, { premise: old?.premise || '', quest: Boolean(old?.quest) });
   S.eventId = ev.id;
   drawEvent();
 };
@@ -429,7 +470,7 @@ function eventsListHTML(w, charId) {
   if (!evs.length) return `<div class="empty-state"><h3>No events yet</h3><p>Press the ✦ button above to meet ${esc(getChar(charId)?.name || 'them')} away from Squawk.</p></div>`;
   return evs.map((e) => `
     <div class="ev-card" data-act="view-event" data-id="${e.id}">
-      <span class="muted">${esc(fullDate(e.createdAt))}${e.done ? '' : ' · in progress'}</span>
+      <span class="muted">${e.quest ? `Quest: ${esc(e.quest.title || 'New quest')} · ` : ''}${esc(fullDate(e.createdAt))}${e.done ? e.quest ? ' · ' + (QUEST_OUTCOME[e.outcome] || 'Over') : '' : ' · in progress'}</span>
       <p>${esc(e.summary || e.turns[0]?.text.slice(0, 180) || 'Not started')}</p>
     </div>`).join('');
 }

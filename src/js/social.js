@@ -9,6 +9,7 @@ function relationshipRowHTML(w, c) {
     <button class="rel-pill" data-act="edit-rel" data-id="${c.id}">${I.heart}<span>Relationship with you: <b>${esc(rel?.name || 'World default')}</b></span><span class="rel-change">Change</span></button>
     ${rel?.description ? `<p class="rel-desc">${esc(rel.description)}</p>` : ''}
     ${feelingsHTML(w, c)}
+    ${relActionsHTML(w, c)}
     <label class="switch-row">
       <span><b>Can message you first</b><small>${esc(c.name)} may send you DMs on their own.</small></span>
       <input type="checkbox" class="switch" data-act-change="auto-dm" data-id="${c.id}" ${w.autoDm[c.id] ? 'checked' : ''}>
@@ -158,10 +159,12 @@ function dmChatShellHTML(w, charId) {
       ${c.bio ? `<p>${esc(c.bio)}</p>` : ''}
     </div>
     <div id="dm-log" class="dm-log"></div>
-    <div class="dm-compose">
+    ${Life.blocked(w, c.id)
+      ? `<div class="dm-compose dm-blocked">${esc(c.name)} has blocked you. You can't message them until things get better between you.</div>`
+      : `<div class="dm-compose">
       <textarea id="dm-input" rows="1" placeholder="Start a new message" maxlength="1000"></textarea>
       <button class="icon-btn accent" data-act="dm-send" title="Send (Enter)">${I.send}</button>
-    </div>`;
+    </div>`}`;
 }
 
 function refreshDmChat(w, charId) {
@@ -194,9 +197,10 @@ function updateDmTyping(w) {
 function sendDm() {
   const w = curWorld();
   const input = $('#dm-input');
-  const text = input.value.trim();
+  const text = input?.value.trim();
   if (!text) return;
   const charId = S.route.dmId;
+  if (Life.blocked(w, charId)) return toast(`${getChar(charId)?.name || 'They'} blocked you.`, 'error');
   dmThread(w, charId).push({ id: uid(), from: 'user', text, createdAt: Date.now(), read: true });
   userActed(w);
   Store.save();

@@ -38,6 +38,10 @@ const I = {
   log: svg('<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>'),
   undo: svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
   pause: svg('<path d="M9 5v14M15 5v14"/>', { w: 2.4 }),
+  life: svg('<path d="M3 12h4l2.5-6 4 12 2.5-6h5"/>'),
+  trophy: svg('<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H4.5a3.5 3.5 0 0 0 3.8 4M16 6h3.5a3.5 3.5 0 0 1-3.8 4"/><path d="M12 13v4M8 21h8M9.5 17h5"/>'),
+  news: svg('<rect x="3" y="4" width="15" height="16" rx="2"/><path d="M18 8h3v10a2 2 0 0 1-2 2"/><path d="M7 8h7M7 12h7M7 16h4"/>'),
+  cards: svg('<rect x="7" y="3" width="13" height="17" rx="2"/><path d="M4 6.5V19a2 2 0 0 0 2 2h9"/><path d="M11 9h5M11 13h5"/>'),
 };
 
 const VERIFIED = `<svg viewBox="0 0 24 24" class="verified" aria-label="Verified"><path fill="currentColor" d="M12 1.8l2.4 1.8 3-.2 1 2.8 2.6 1.6-.7 2.9 1.2 2.8-2.1 2.1-.2 3-2.9.8-1.7 2.5-2.8-1-2.8 1-1.7-2.5-2.9-.8-.2-3-2.1-2.1 1.2-2.8-.7-2.9 2.6-1.6 1-2.8 3 .2z"/><path d="m8 12.3 2.7 2.7 5.3-5.6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;

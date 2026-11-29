@@ -54,7 +54,7 @@ function emit(type, p) {
     if (!inWorld(p.worldId)) return;
     const w = getWorld(p.worldId);
     const last = w.log.at(-1);
-    if (S.route.view !== 'log' && last) {
+    if (S.route.view !== 'log' && last && !last.quiet) {
       const moved = last.entries.filter((e) => e.delta).map((e) => `${getChar(e.charId)?.name || '?'} ${e.delta > 0 ? '+' : ''}${e.delta}`);
       if (last.followers) moved.push(`${last.followers > 0 ? '+' : ''}${last.followers} followers`);
       if (moved.length) toast('Feelings: ' + moved.join(', '));
@@ -68,6 +68,12 @@ function emit(type, p) {
     return;
   }
   if (type === 'npcs') { if (inWorld(p.worldId)) refreshWorld(); return; }
+  if (type === 'card') {
+    if (!inWorld(p.worldId)) return;
+    if (!$('#modal-root').firstChild) openCard(); else toast('Something happened in your life. Check Home to decide.');
+    refreshWorld();
+    return;
+  }
   if (type === 'event') { if (inWorld(p.worldId) && S.eventId === p.eventId) drawEvent(); return; }
   if (type === 'dm') {
     if (!inWorld(p.worldId)) return;

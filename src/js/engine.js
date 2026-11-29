@@ -135,6 +135,7 @@ const Engine = (() => {
       `## Other accounts on Squawk\n${accounts}`,
       w.interaction.attitudeText?.trim() && `## How everyone treats @${u.handle} (the user)\n${w.interaction.attitudeText.trim()}`,
       relationshipBlock(w, c),
+      Life.userStateBlock(w),
       worldTone(w),
       HUMAN_RULES,
       rules,
@@ -251,17 +252,17 @@ const Engine = (() => {
   // Characters (and a few NPCs) react to something the user just posted.
   function onUserSquawk(worldId, sq) {
     const w = getWorld(worldId);
-    const chars = worldChars(w);
+    const chars = worldChars(w).filter((c) => !Life.blocked(w, c.id));
     const pool = shuffle([...chars, ...shuffle(worldNpcs(w)).slice(0, 2)]);
-    if (!pool.length) return;
     simulateEngagement(worldId, sq.id);
+    if (!pool.length) return;
     if (!activeProvider()) { emit('ai-error', { error: new Error('No AI connection set up, so nobody can reply. Add one in Main menu → AI connections.'), auto: false }); return; }
 
     const ix = w.interaction;
     const max = clamp(ix.replyMax | 0, 0, pool.length);
     const min = clamp(ix.replyMin | 0, 0, max);
     const responders = [];
-    const add = (id) => { if (id && id !== 'user' && !responders.includes(id) && getActor(w, id)) responders.push(id); };
+    const add = (id) => { if (id && id !== 'user' && !responders.includes(id) && !Life.blocked(w, id) && getActor(w, id)) responders.push(id); };
 
     const parent = sq.parentId && findSq(w, sq.parentId);
     if (parent && parent.authorId !== 'user' && worldActors(w).some((a) => a.id === parent.authorId)) add(parent.authorId);
@@ -271,6 +272,7 @@ const Engine = (() => {
 
     enqueue(() => react(worldId, { kind: sq.parentId ? 'reply' : 'squawk', squawkId: sq.id, text: sq.text, charIds: reactors(w, sq) }));
     for (const id of responders) enqueue(() => genReply(worldId, id, sq.id));
+    if (Math.random() < 0.18) enqueue(() => Life.makeCard(worldId, 'squawk'));
 
     // Sometimes someone jumps in on another account's reply.
     if (ix.aiToAi && responders.length && pool.length > 1 && Math.random() < 0.45) {
@@ -310,14 +312,16 @@ const Engine = (() => {
     s.views += randInt(5, 30) + Math.round(f * rand(0.3, 1.2));
     s.likes += Math.round(f * rand(0.01, 0.06));
     s.resquawks += Math.round(f * rand(0, 0.01));
+    Life.rollViral(w, s);
   }
 
   // One unit of background activity: a post, a reply, or a DM from a character allowed to DM first.
   function tick(worldId, { auto = false } = {}) {
     const w = getWorld(worldId);
     if (!w) return Promise.resolve();
-    const dmers = worldChars(w).filter((c) => w.autoDm[c.id] && !spamming(w, c.id));
+    const dmers = worldChars(w).filter((c) => w.autoDm[c.id] && !spamming(w, c.id) && !Life.blocked(w, c.id));
     if (dmers.length && Math.random() < 0.2) return enqueue(() => sendDm(worldId, pick(dmers).id, { initiate: true }), { auto });
+    if (Life.cardsOn(w) && !w.pendingCard && Math.random() < 0.1) return enqueue(async () => { if (await Life.makeCard(worldId, 'tick')) countAi(w); }, { auto });
     if (w.interaction.stories !== false && worldChars(w).length && Math.random() < 0.12) {
       return enqueue(() => genStory(worldId, pick(worldChars(w)).id, ''), { auto });
     }
@@ -325,7 +329,7 @@ const Engine = (() => {
     const chars = worldChars(w), npcs = worldNpcs(w);
     if (!chars.length && !npcs.length) return Promise.resolve();
     const c = npcs.length && (!chars.length || Math.random() < 0.4) ? pick(npcs) : pick(chars);
-    const recent = w.squawks.slice(-20).filter((s) => s.authorId !== c.id && (w.interaction.aiToAi || s.authorId === 'user'));
+    const recent = w.squawks.slice(-20).filter((s) => s.authorId !== c.id && (w.interaction.aiToAi || s.authorId === 'user') && !(s.authorId === 'user' && Life.blocked(w, c.id)));
     if (!recent.length || Math.random() < 0.55) return enqueue(() => genPost(worldId, c.id), { auto });
     const userOnes = recent.filter((s) => s.authorId === 'user');
     const target = userOnes.length && Math.random() < 0.4 ? pick(userOnes) : pick(recent);
@@ -367,7 +371,7 @@ const Engine = (() => {
 
   async function sendDm(worldId, charId, { initiate = false } = {}) {
     const w = getWorld(worldId), c = w && getChar(charId);
-    if (!c) return;
+    if (!c || Life.blocked(w, charId)) return;
     await sleep(randInt(500, 1500));
     await withTyping(worldId, 'dm:' + charId, async () => {
       const text = await ask(dmMessages(w, c, { initiate }), c, 'dm');
@@ -404,6 +408,7 @@ const Engine = (() => {
       `## ${c.name}\nName: ${c.name}\n${c.bio ? `Bio: ${c.bio}\n` : ''}${c.personality ? `Personality & background:\n${c.personality}` : ''}`,
       rel && `## ${c.name}'s relationship with the player: ${rel.name}\n${rel.description || ''}`,
       `## ${c.name}'s feelings toward the player: ${fmtAffinity(bondOf(w, c.id).affinity)} (${feelingLabel(bondOf(w, c.id).affinity)}) on a -100% to +100% scale.`,
+      Life.userStateBlock(w),
       worldTone(w),
       `Write vivid but concise prose in present tense. Output only the narration: no headings, no lists, no notes.`,
       HUMAN_RULES,
@@ -438,7 +443,7 @@ ${ev.premise}
 
   // Pick who an event happens with: favour characters the user interacts with.
   function eventPartner(w) {
-    const chars = worldChars(w);
+    const chars = worldChars(w).filter((c) => !Life.blocked(w, c.id));
     if (!chars.length) return null;
     const weight = (c) => 1 + (relationshipOf(w, c.id) ? 2 : 0) + (w.dms[c.id]?.length ? 2 : 0) +
       w.squawks.filter((s) => s.authorId === c.id && s.parentId && findSq(w, s.parentId)?.authorId === 'user').length;
@@ -610,8 +615,8 @@ ${ev.premise}
     }).join('\n');
     const recent = w.squawks.filter((s) => s.authorId === 'user' && s.id !== trigger.squawkId).slice(-3).map((s) => `- "${s.text}"`).join('\n');
     return [
-      { role: 'system', content: `You simulate the private inner reactions of characters in a social-network roleplay set in "${w.name}". ${w.description || ''}\n${w.rules?.trim() ? 'World rules:\n' + w.rules.trim() + '\n' : ''}\nGeneral attitude toward the user: ${w.interaction.attitudeText || 'neutral'}\n\n${worldTone(w)}\n\n${HUMAN_RULES}` },
-      { role: 'user', content: `${what}\n${recent ? `\nEarlier squawks by @${u.handle}:\n${recent}\n` : ''}\nCharacters:\n${cards}\n\nFor EACH character above decide:\n- delta: how their feelings toward @${u.handle} change, an integer from -15 to 15 (percentage points). Most changes are small (-5 to 5); use 0 if they wouldn't care or didn't see it. Stay true to their personality and relationship.\n- status: their new social-media status, max 8 words, like "stuck at the pier again" (one emoji allowed).\n- thought: what they privately think about this, one short first-person sentence in their own voice, max 20 words.\n\nOutput exactly one line per character and nothing else, in this format:\n@handle | delta | status | thought` },
+      { role: 'system', content: `You simulate the private inner reactions of characters in a social-network roleplay set in "${w.name}". ${w.description || ''}\n${w.rules?.trim() ? 'World rules:\n' + w.rules.trim() + '\n' : ''}\nGeneral attitude toward the user: ${w.interaction.attitudeText || 'neutral'}\n\n${Life.userStateBlock(w)}\n\n${worldTone(w)}\n\n${HUMAN_RULES}` },
+      { role: 'user', content: `${what}\n${recent ? `\nEarlier squawks by @${u.handle}:\n${recent}\n` : ''}\nCharacters:\n${cards}\n\nFor EACH character above decide:\n- delta: how their feelings toward @${u.handle} change, an integer from -15 to 15 (percentage points). Most changes are small (-5 to 5); use 0 if they wouldn't care or didn't see it. Stay true to their personality and relationship.\n- status: their new social-media status, max 8 words, like "stuck at the pier again" (one emoji allowed).\n- thought: what they privately think about this, one short first-person sentence in their own voice, max 20 words.\n\nOutput exactly one line per character and nothing else, in this format:\n@handle | delta | status | thought${Life.achievementAsk(w, 'line')}` },
     ];
   }
 
@@ -634,7 +639,8 @@ ${ev.premise}
     const w = getWorld(worldId);
     const chars = (trigger.charIds || []).map((id) => getChar(id)).filter((c) => c && w.characterIds.includes(c.id));
     if (!chars.length) return;
-    const entries = parseReactions(await raw(reactionMessages(w, chars, trigger), 0.8), chars);
+    const out = await raw(reactionMessages(w, chars, trigger), 0.8);
+    const entries = parseReactions(out, chars);
     if (!entries.length) { console.warn('Reactions skipped: the AI reply was not in the expected format.'); return; }
     const d = difficultyOf(w);
     for (const e of entries) {
@@ -656,6 +662,7 @@ ${ev.premise}
     w.user.followers = Math.max(0, f + followers);
     w.log.push({ id: uid(), createdAt: Date.now(), kind: trigger.kind, text: trigger.text, squawkId: trigger.squawkId || null, eventId: trigger.eventId || null, entries, followers, read: false });
     if (w.log.length > 300) w.log.splice(0, w.log.length - 300);
+    Life.afterReaction(w, entries, trigger, /^\W*ACHIEVEMENT\W*:\s*(.+)$/im.exec(out)?.[1]);
     Store.save();
     emit('log', { worldId });
 
@@ -797,7 +804,12 @@ ${ev.premise}
     return stripThink(res.value);
   }
 
+  // For life.js: one JSON-returning AI call, run through the queue.
+  const json = (messages, temperature = 1) => raw(messages, temperature).then(parseJson);
+  const post = (worldId, actorId, hint) => enqueue(() => genPost(worldId, actorId, hint));
+
   return {
+    json, enqueue, withTyping, post, characterCard, relationshipBlock, userActivity,
     onUserSquawk, tick, wake, regenerate, test, typingIn,
     replyToDm, startDm, describeRelationship,
     startEvent, actInEvent, endEvent, regenEventTurn, ensureNpcs, react,

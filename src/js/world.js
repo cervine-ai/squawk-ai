@@ -53,6 +53,7 @@ function renderWorld() {
     S.feedCutoff = Date.now();
     w.lastOpened = Date.now();
     Store.save();
+    setTimeout(() => { if (inWorld(w.id)) Life.onEnter(w); }, 250);
   }
   const app = $('#app');
   app.className = '';
@@ -87,6 +88,7 @@ function navHTML(w) {
     <nav>
       ${item('home', v === 'home' ? I.homeFill : I.home, 'Home', v === 'home')}
       ${item('explore', I.search, 'Explore', v === 'explore')}
+      ${item('life', I.life, 'Life', v === 'life')}
       ${item('notifications', I.bell, 'Notifications', v === 'notifications', '<span class="badge" data-badge="notif"></span>')}
       ${item('messages', I.mail, 'Messages', v === 'messages', '<span class="badge" data-badge="dm"></span>')}
       ${item('log', I.log, 'Log', v === 'log', '<span class="badge" data-badge="log"></span>')}
@@ -118,6 +120,8 @@ function centerHTML(w) {
       return `${header('Notifications', w.name)}<div id="list"></div>`;
     case 'log':
       return `${header('Log', 'How characters feel about what you do')}<div id="list"></div>`;
+    case 'life':
+      return `${header('Life', `@${w.user.handle} in ${w.name}`)}<div id="list"></div>`;
     case 'messages':
       return r.dmId ? dmChatShellHTML(w, r.dmId) : `${header('Messages', w.name)}<div id="list"></div>`;
     case 'bookmarks':
@@ -133,6 +137,7 @@ function centerHTML(w) {
     default:
       return `${header('Home', w.name)}
         <div id="stories"></div>
+        <div id="life-banner"></div>
         ${composerHTML(w, 'home', "What's happening?", null)}
         <button id="newpill" class="newpill" data-act="show-new" hidden></button>
         <div id="list"></div>`;
@@ -150,6 +155,7 @@ function refreshWorld() {
     if (window.scrollY < 80) S.feedCutoff = Date.now();
     list.innerHTML = homeFeed(w);
     $('#stories').innerHTML = storiesRowHTML(w);
+    $('#life-banner').innerHTML = lifeBannerHTML(w);
     const fresh = w.squawks.filter((s) => !s.parentId && s.authorId !== 'user' && s.createdAt > S.feedCutoff);
     const pill = $('#newpill');
     pill.hidden = !fresh.length;
@@ -157,6 +163,7 @@ function refreshWorld() {
   } else if (r.view === 'explore') list.innerHTML = exploreHTML(w, r.query || '');
   else if (r.view === 'notifications') list.innerHTML = notificationsHTML(w);
   else if (r.view === 'log') list.innerHTML = logHTML(w);
+  else if (r.view === 'life') list.innerHTML = lifeHTML(w, r.ltab || 'you');
   else if (r.view === 'messages') { if (r.dmId) refreshDmChat(w, r.dmId); else list.innerHTML = dmListHTML(w); }
   else if (r.view === 'bookmarks') list.innerHTML = feedList(w, w.squawks.filter((s) => s.bookmarked).reverse(), 'Save squawks for later', 'Bookmark squawks to find them here.');
   else if (r.view === 'profile') { top.innerHTML = profileTopHTML(w, r.profileId); list.innerHTML = profileListHTML(w, r.profileId, r.ptab); }
@@ -366,6 +373,7 @@ function profileTopHTML(w, pid) {
     <div class="handle">@${esc(a.handle)}</div>
     ${isChar ? statusBarHTML(w, a) : ''}
     ${a.bio ? `<p class="profile-bio">${richText(a.bio)}</p>` : ''}
+    ${isUser ? profileLifeHTML(w) : ''}
     <div class="profile-meta muted">${I.calendar}<span>${joinedDate(isUser ? w.createdAt : a.createdAt)}</span></div>
     <div class="profile-counts"><span><b>${fmtCount(following)}</b> Following</span><span><b>${fmtCount(followers)}</b> Followers</span></div>
     ${isChar ? relationshipRowHTML(w, a) : ''}
@@ -635,7 +643,10 @@ ACTIONS['save-profile'] = () => {
 function logHTML(w) {
   if (!w.log.length) return `<div class="empty-state"><h3>Nothing logged yet</h3><p>Every time you squawk, reply or finish an event, each character's change in feelings, new status and private thought shows up here.</p></div>`;
   return [...w.log].reverse().map((l) => {
-    const label = l.kind === 'event' ? 'You finished an event' : l.kind === 'reply' ? 'You replied' : 'You squawked';
+    const label = l.label || (l.kind === 'event' ? 'You finished an event' : l.kind === 'reply' ? 'You replied' : 'You squawked');
+    const quoted = !l.label || l.kind === 'viral' || l.kind === 'cancel';
+    const icon = { event: I.sparkle, activity: I.life, card: I.cards, action: I.heart, viral: I.views, cancel: I.x, comeback: I.refresh }[l.kind] || I.feather;
+    const statChips = STATS.filter((x) => l.stats?.[x.k]).map((x) => `<span class="delta ${l.stats[x.k] > 0 ? 'pos' : 'neg'}">${l.stats[x.k] > 0 ? '+' : ''}${l.stats[x.k]} ${x.label}</span>`).join('');
     const link = l.kind === 'event' ? `data-act="view-event" data-id="${l.eventId}"` : findSq(w, l.squawkId) ? `data-act="open" data-id="${l.squawkId}"` : '';
     const rows = l.entries.map((e) => {
       const c = getChar(e.charId) || author(w, e.charId);
@@ -652,8 +663,8 @@ function logHTML(w) {
     }).join('');
     return `
     <section class="log-entry ${l.read ? '' : 'unread'}">
-      <div class="log-head">${l.kind === 'event' ? I.sparkle : I.feather}<b>${label}</b><span class="muted">· ${timeAgo(l.createdAt)}</span>${l.followers ? `<span class="delta ${l.followers > 0 ? 'pos' : 'neg'}">${l.followers > 0 ? '+' : ''}${l.followers} followers</span>` : ''}</div>
-      <p class="log-trigger" ${link}>"${esc(l.text.slice(0, 220))}"</p>
+      <div class="log-head">${icon}<b>${esc(label)}</b><span class="muted">· ${timeAgo(l.createdAt)}</span>${l.followers ? `<span class="delta ${l.followers > 0 ? 'pos' : 'neg'}">${l.followers > 0 ? '+' : ''}${l.followers} followers</span>` : ''}${statChips}</div>
+      ${l.text ? `<p class="log-trigger" ${link}>${quoted ? `"${esc(l.text.slice(0, 220))}"` : esc(l.text.slice(0, 400))}</p>` : ''}
       ${rows}
     </section>`;
   }).join('');
@@ -711,6 +722,7 @@ function tabBarHTML() {
     <nav class="m-tabs">
       ${tab('home', I.home, I.homeFill)}
       ${tab('explore', I.search, I.search)}
+      ${tab('life', I.life, I.life)}
       ${tab('messages', I.mail, I.mail, 'dm')}
       ${tab('notifications', I.bell, I.bell, 'notif')}
       ${tab('log', I.log, I.log, 'log')}

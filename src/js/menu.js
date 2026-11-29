@@ -252,6 +252,7 @@ function worldEditHTML() {
       <div class="row2">${field('Display name', 'user.name', { max: 50 })}${field('Handle', 'user.handle', { placeholder: 'you', max: 20 })}</div>
       ${field('Bio / who you are here', 'user.bio', { type: 'textarea', rows: 2, placeholder: 'Characters will know this about you.' })}`}
       ${checkbox('Ask who to play as when entering', 'askPlayAs', 'Shows the picker each time you open this world.')}
+      <div class="field"><span>Your traits (up to ${MAX_TRAITS})</span>${traitGridHTML(d.traits || [], 'draft-trait')}<small>They shape how people react to you and what activities give you. See your stats on the Life page.</small></div>
     </section>
 
     <section class="card-sec">
@@ -279,6 +280,7 @@ function worldEditHTML() {
         </label>
       </div>
       ${checkbox('Stories', 'interaction.stories', 'Characters post short TikTok-style stories after big moments. You can comment on them.')}
+      ${checkbox('Choice cards', 'interaction.choiceCards', 'Now and then life deals you a situation with a few choices, like in a life sim. Uses an API call each time.')}
       ${field('Max AI squawks before waiting for you', 'interaction.maxAiSquawks', { type: 'number', hint: 'After this many AI squawks and DMs in a row, the world pauses until you post, reply, like, message or press Continue. 0 = no limit.' })}
     </section>
 
@@ -342,7 +344,10 @@ ACTIONS['save-world'] = () => {
   if (w) {
     // Keep things that change outside this editor (timeline, DMs, events, profile settings).
     const { squawks, notifications, lastOpened, dms, events, relationships, autoDm, aiSinceUser, bonds, log } = w;
-    Object.assign(w, d, { squawks, notifications, lastOpened, dms, events, relationships, autoDm, aiSinceUser, bonds, log });
+    const { stats, achievements, worldAchievements, counters, blocked, fame, pendingCard, news, lastNewsAt, activityLog } = w;
+    Object.assign(w, d, { squawks, notifications, lastOpened, dms, events, relationships, autoDm, aiSinceUser, bonds, log },
+      { stats, achievements, worldAchievements, counters, blocked, fame, pendingCard, news, lastNewsAt, activityLog });
+    if (d.traits?.length) w.traitsAsked = true;
   } else {
     w = { ...d, squawks: [], notifications: [], dms: {}, events: [], log: [], bonds: {} };
     Store.data.worlds.push(w);

@@ -46,7 +46,7 @@ const ACTIVITY = {
 };
 
 function defaultInteraction() {
-  return { attitude: 'friendly', attitudeText: ATTITUDES.friendly, replyMin: 1, replyMax: 3, aiToAi: true, mentionUser: true, activity: 'normal', maxAiSquawks: 6, difficulty: 'normal', chaos: 3, stories: true };
+  return { attitude: 'friendly', attitudeText: ATTITUDES.friendly, replyMin: 1, replyMax: 3, aiToAi: true, mentionUser: true, activity: 'normal', maxAiSquawks: 6, difficulty: 'normal', chaos: 3, stories: true, choiceCards: true };
 }
 
 function newCharacter(fields = {}) {
@@ -68,6 +68,7 @@ function newWorld(fields = {}) {
     squawks: [], notifications: [], createdAt: Date.now(), lastOpened: 0,
     npcEnabled: false, npcCount: 8, npcs: [], playAs: null, selfUser: null, askPlayAs: true,
     relationships: {}, autoDm: {}, dms: {}, events: [], aiSinceUser: 0, bonds: {}, log: [], banner: null, icon: null, stories: [],
+    ...newLife(),
     ...fields,
   };
 }
@@ -128,6 +129,16 @@ const Store = {
   },
 };
 
+// Your "life" in a world: stats, traits, fame, achievements, cards and the news.
+function newLife() {
+  return {
+    stats: { happiness: 60, health: 70, smarts: 50, looks: 50, clout: 20 },
+    traits: [], traitsAsked: false, achievements: {}, worldAchievements: [], counters: {}, blocked: {},
+    fame: { verified: false, cancelled: false, cancelledAt: 0, negStreak: 0, posStreak: 0 },
+    pendingCard: null, news: [], lastNewsAt: 0, activityLog: {},
+  };
+}
+
 // Fill in fields added in later versions so old saves keep working.
 function migrate(d) {
   d.characters ??= [];
@@ -155,6 +166,10 @@ function migrate(d) {
     w.user.followers ??= 0;
     w.banner ??= null;
     w.icon ??= null;
+    const life = newLife();
+    for (const k of Object.keys(life)) w[k] ??= life[k];
+    w.stats = { ...life.stats, ...w.stats };
+    w.fame = { ...life.fame, ...w.fame };
     for (const e of w.events) e.busy = false; // a call cut off by closing the app
     w.interaction = { ...defaultInteraction(), ...(w.interaction || {}) };
     w.user = { name: 'You', handle: 'you', bio: '', avatar: null, color: '#4c7dff', ...(w.user || {}) };
@@ -190,7 +205,7 @@ function ancestors(w, sq) {
 
 // Display info for the author of a squawk ('user' or a character id).
 function author(w, id) {
-  if (id === 'user') return { id: 'user', isUser: true, ...w.user, verified: Boolean(w.playAs && w.user.verified) };
+  if (id === 'user') return { id: 'user', isUser: true, ...w.user, verified: Boolean((w.playAs && w.user.verified) || w.fame?.verified) };
   const c = getActor(w, id);
   if (c) return c;
   return { id, missing: true, name: 'Deleted account', handle: 'deleted', color: '#333639', verified: false };

@@ -1,7 +1,7 @@
 {
   "name": "squawk-ai",
   "productName": "Squawk AI",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "A social network where every other account is an AI character.",
   "main": "main.js",
   "author": "Squawk AI",
@@ -45,6 +45,7 @@
     },
     "nsis": {
       "artifactName": "Squawk-AI-Setup-${version}.${ext}",
+      "include": "build/installer.nsh",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,

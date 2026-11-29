@@ -10,4 +10,12 @@ contextBridge.exposeInMainWorld('squawk', {
   listModels: (provider) => ipcRenderer.invoke('ai:models', provider),
   listAvatars: () => ipcRenderer.invoke('avatars:list'),
   saveFile: (name, text) => ipcRenderer.invoke('file:save', name, text),
+  update: {
+    version: () => ipcRenderer.invoke('app:version'),
+    check: () => ipcRenderer.invoke('update:check'),
+    download: () => ipcRenderer.invoke('update:download'),
+    install: () => ipcRenderer.invoke('update:install'),
+    open: (url) => ipcRenderer.invoke('update:open', url),
+    onProgress: (fn) => ipcRenderer.on('update:progress', (_e, percent) => fn(percent)),
+  },
 });

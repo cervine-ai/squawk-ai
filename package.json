@@ -1,7 +1,7 @@
 {
   "name": "squawk-ai",
   "productName": "Squawk AI",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "A social network where every other account is an AI character.",
   "main": "main.js",
   "author": "Squawk AI",
@@ -13,7 +13,7 @@
     "mobile:web": "node scripts/build-mobile.js",
     "mobile:sync": "node scripts/build-mobile.js && npx cap sync android",
     "mobile:apk": "node scripts/build-mobile.js && npx cap sync android && cd android && gradlew.bat assembleDebug",
-    "mobile:release": "node scripts/release-android.js"
+    "release": "node scripts/release.js"
   },
   "build": {
     "appId": "ai.squawk.desktop",
@@ -26,7 +26,15 @@
       "assets/**/*"
     ],
     "directories": {
-      "output": "dist"
+      "output": "dist/${version}"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "cervine-ai",
+      "repo": "squawk-ai-releases"
+    },
+    "portable": {
+      "artifactName": "Squawk-AI-${version}-portable.${ext}"
     },
     "win": {
       "target": [
@@ -36,6 +44,7 @@
       "icon": "assets/icon.ico"
     },
     "nsis": {
+      "artifactName": "Squawk-AI-Setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
@@ -49,5 +58,8 @@
     "@capacitor/core": "^8.6.3",
     "electron": "^33.2.0",
     "electron-builder": "^25.1.8"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

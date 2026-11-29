@@ -29,17 +29,28 @@ $env:JAVA_HOME = "$env:LOCALAPPDATA\squawk-build\jdk"; $env:ANDROID_HOME = "$env
 
 The APK lands in `android\app\build\outputs\apk\debug\app-debug.apk`. The phone app shares all code in `src/` with the desktop app; `src/js/mobile-bridge.js` stands in for Electron (data and API keys live in the app's private storage on the phone, AI calls go through Capacitor's native HTTP). On a phone, **Ollama / LM Studio** must be reached by your PC's network address (e.g. `http://192.168.1.20:11434/v1`), not `localhost`, and Ollama needs `OLLAMA_HOST=0.0.0.0` to accept it. Data is not shared between PC and phone.
 
-### Updates (Android)
+### Updates (Android and PC)
 
-From 1.5.0 the phone app updates itself from the public repo [cervine-ai/squawk-ai-releases](https://github.com/cervine-ai/squawk-ai-releases): it checks every 12 hours (or via **Check for updates** at the bottom of the Worlds screen), downloads the new APK and opens Android's installer. To publish an update, bump `version` in `package.json`, then:
+Both apps update from the public repo [cervine-ai/squawk-ai-releases](https://github.com/cervine-ai/squawk-ai-releases). They check every 12 hours (or via **Check for updates** at the bottom of the Worlds screen).
+
+- **Phone** (from 1.5.0): downloads the new APK and opens Android's installer.
+- **PC** (from 1.6.1): a copy installed with `Squawk-AI-Setup-<version>.exe` downloads the update, checks it, and installs it when you restart. The portable exe or an unpacked folder can't replace itself, so it offers the installer download instead.
+
+To publish an update, bump `version` in `package.json`, then:
+
+```powershell
+npm run dist
+```
 
 ```powershell
 npm run mobile:apk
 ```
 
 ```powershell
-npm run mobile:release -- "What's new in this version"
+npm run release -- "What's new in this version"
 ```
+
+`npm run dist` builds into `dist\<version>\`. The release uploads the APK, the Windows installer with its `.blockmap` and `latest.yml` (what installed PCs read), and the portable exe.
 
 Android only accepts an update signed with the same key as the installed app. Builds are signed with the debug key at `%USERPROFILE%\.android\debug.keystore`; back it up, because if it's lost, phones have to uninstall (losing their data) before installing a newer build.
 

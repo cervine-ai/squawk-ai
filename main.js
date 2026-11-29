@@ -96,6 +96,59 @@ ipcMain.handle('avatars:list', safe(() =>
   JSON.parse(fs.readFileSync(path.join(__dirname, 'assets', 'avatars', 'credits.json'), 'utf8'))));
 ipcMain.handle('ai:models', safe((provider) => providers.listModels(provider, getKey(provider?.id))));
 
+// ---------- updates ----------
+// An installed copy (from the Setup exe) updates itself with electron-updater, which checks the
+// public releases repo, verifies the download's sha512 and runs the installer. Other copies
+// (portable exe, unpacked folder, npm start) can only point you to the installer download.
+
+const RELEASES = 'cervine-ai/squawk-ai-releases';
+const DOWNLOAD_PREFIX = `https://github.com/${RELEASES}/releases/`;
+const installed = () => app.isPackaged && !process.env.PORTABLE_EXECUTABLE_DIR &&
+  fs.existsSync(path.join(path.dirname(process.execPath), `Uninstall ${app.getName()}.exe`));
+let updater = null;
+function getUpdater() {
+  if (updater) return updater;
+  updater = require('electron-updater').autoUpdater;
+  updater.autoDownload = false;
+  updater.autoInstallOnAppQuit = true;
+  updater.on('download-progress', (p) => {
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('update:progress', Math.round(p.percent));
+  });
+  return updater;
+}
+
+const notesText = (n) => (Array.isArray(n) ? n.map((x) => x.note).join('\n') : String(n || '')).replace(/<[^>]+>/g, '').slice(0, 3000);
+
+ipcMain.handle('app:version', safe(() => app.getVersion()));
+ipcMain.handle('update:check', safe(async () => {
+  const current = app.getVersion();
+  if (installed()) {
+    const r = await getUpdater().checkForUpdates();
+    const u = r?.updateInfo;
+    return { current, auto: true, version: u?.version || current, notes: notesText(u?.releaseNotes), size: u?.files?.[0]?.size || 0 };
+  }
+  const res = await fetch(`https://api.github.com/repos/${RELEASES}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+  if (res.status === 404) return { current, auto: false, version: current };
+  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+  const j = await res.json();
+  const setup = (j.assets || []).find((a) => /setup.*\.exe$/i.test(a.name));
+  return { current, auto: false, version: String(j.tag_name || '').replace(/^v/i, ''), notes: notesText(j.body), size: setup?.size || 0, url: setup?.browser_download_url || j.html_url };
+}));
+ipcMain.handle('update:download', safe(async () => {
+  if (!installed()) throw new Error('Only an installed copy can update itself.');
+  await getUpdater().downloadUpdate();
+  return true;
+}));
+ipcMain.handle('update:install', safe(() => {
+  if (!installed()) throw new Error('Only an installed copy can update itself.');
+  setImmediate(() => getUpdater().quitAndInstall(true, true)); // silent install, then reopen
+  return true;
+}));
+ipcMain.handle('update:open', safe((url) => {
+  if (typeof url !== 'string' || !url.startsWith(DOWNLOAD_PREFIX)) throw new Error('Not a Squawk AI release link.');
+  return shell.openExternal(url);
+}));
+
 // ---------- window ----------
 
 function createWindow() {

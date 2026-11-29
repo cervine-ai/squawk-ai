@@ -137,6 +137,7 @@ function newLife() {
     fame: { verified: false, cancelled: false, cancelledAt: 0, negStreak: 0, posStreak: 0 },
     pendingCard: null, news: [], lastNewsAt: 0, activityLog: {},
     dmLog: true, // user DMs carry `logged` once a reaction covered them
+    naps: 0, wokeAt: 0, // each nap skips the world one day ahead (see worldDay)
   };
 }
 
@@ -265,6 +266,36 @@ function userActed(w) {
   S.lastInteraction = Date.now();
   if (w && w.aiSinceUser) { w.aiSinceUser = 0; Store.save(); }
 }
+
+// Undo: a copy of the world taken right before each of your actions (kept in memory, not saved).
+// Undoing swaps the copy back in, so AI work still running for the undone action lands on the
+// old object and is dropped; queued AI jobs from before the undo are skipped (see Engine.enqueue).
+const Undo = {
+  stacks: {}, // worldId -> [{ label, snap }]
+  epoch: 0,
+  // label finishes "Undo …" ("your squawk"); restore() runs after undoing, e.g. to refill a draft.
+  mark(w, label, restore = null) {
+    if (!w) return;
+    const s = (this.stacks[w.id] ||= []);
+    s.push({ label, restore, snap: JSON.stringify(w) });
+    if (s.length > 10) s.shift();
+    updateUndoButtons();
+  },
+  clear(w) { if (w) delete this.stacks[w.id]; },
+  last(w) { return (w && this.stacks[w.id]?.at(-1)) || null; },
+  undo(w) {
+    const e = this.stacks[w.id]?.pop();
+    const i = Store.data.worlds.indexOf(w);
+    if (!e || i < 0) return null;
+    const back = JSON.parse(e.snap);
+    for (const ev of back.events) ev.busy = false;
+    Store.data.worlds[i] = back;
+    this.epoch++;
+    Store.save();
+    e.restore?.(back);
+    return e;
+  },
+};
 
 const budgetLeft = (w) => !w.interaction.maxAiSquawks || w.aiSinceUser < w.interaction.maxAiSquawks;
 

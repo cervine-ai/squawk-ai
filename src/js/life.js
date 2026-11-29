@@ -31,6 +31,10 @@ const MAX_TRAITS = 2;
 const VERIFIED_AT = 2500;
 const ROMANTIC = /dating|lover|partner|married|spouse|girlfriend|boyfriend|engaged|crush/i;
 
+// The world's calendar runs one day ahead for every nap you take.
+const worldDay = (w) => (w.naps || 0) + 1;
+const worldDate = (w) => new Date(Date.now() + (w.naps || 0) * 86_400_000).toDateString();
+
 const charsAt = (w, test) => worldChars(w).filter((c) => test(bondOf(w, c.id).affinity)).length;
 
 // General achievements, the same in every world. Ones without a test are unlocked by an event.
@@ -102,6 +106,7 @@ const Life = (() => {
       `Stats (0-100): ${STATS.map((x) => `${x.label} ${Math.round(s[x.k])}`).join(', ')}.`,
       traits.length && `Traits: ${traits.map((t) => t.prompt).join('; ')}.`,
       `Followers: ${fmtCount(u.followers || 0)}${w.fame.verified ? ', verified on Squawk' : ''}.`,
+      `It's ${worldDate(w)}${w.wokeAt && Date.now() - w.wokeAt < 30 * 60_000 ? ', a new day: they just woke up from a good sleep' : ''}.`,
       s.health < 20 && 'Their health is poor right now.',
       s.happiness < 20 && 'They have been miserable lately.',
       w.fame.cancelled && "They were recently CANCELLED on Squawk: the timeline turned on them and many accounts are wary of them, mocking them or openly critical until they win people back.",
@@ -148,7 +153,8 @@ const Life = (() => {
   }
 
   // Runs a job in the engine's queue and hands back its result (or error).
-  const queued = (job) => new Promise((resolve, reject) => Engine.enqueue(() => job().then(resolve, reject)));
+  const queued = (job) => new Promise((resolve, reject) =>
+    Engine.enqueue(() => job().then(resolve, reject), { onSkip: () => reject(new Error('Cancelled by undo.')) }));
 
   // ---------- applying effects ----------
 
@@ -371,6 +377,23 @@ const Life = (() => {
     return { title: `${act.label}: ${c.name}`, story, note, res };
   }
 
+  // Sleep until tomorrow: the world moves one day on, you're rested and activities feel fresh.
+  function nap(w) {
+    w.naps = (w.naps || 0) + 1;
+    w.wokeAt = Date.now();
+    w.activityLog = {};
+    w.counters.naps = (w.counters.naps || 0) + 1;
+    const day = worldDay(w);
+    const story = pick([
+      'You crawl into bed, sleep like a log and wake up to sunlight and a buzzing phone.',
+      'You nap, the nap turns into a full night, and you wake up to a brand new day.',
+      'You sleep through the night without a single dream and wake up feeling human again.',
+      'You doze off mid-scroll and wake up the next morning with your phone on your face.',
+    ]);
+    const res = apply(w, { effects: { health: 5, happiness: 3 } }, { kind: 'nap', label: `You slept until day ${day}`, text: story });
+    return { title: `Good morning! Day ${day}`, story, res, note: `It's ${worldDate(w)}. Your activities feel fresh again.` };
+  }
+
   // ---------- world achievements ----------
 
   async function makeWorldAchievements(worldId, { replace = false } = {}) {
@@ -421,7 +444,7 @@ const Life = (() => {
     if (!getWorld(worldId)) return null;
     const stories = (Array.isArray(j.stories) ? j.stories : []).slice(0, 5).map((s) => ({ title: str(s?.title, 90), body: str(s?.body, 500) })).filter((s) => s.title || s.body);
     if (!stories.length) throw new Error("The AI didn't write any stories for the paper. Try again.");
-    const ed = { id: uid(), createdAt: Date.now(), headline: str(j.headline, 120) || stories[0].title, stories };
+    const ed = { id: uid(), createdAt: Date.now(), date: worldDate(w), headline: str(j.headline, 120) || stories[0].title, stories };
     w.news.push(ed);
     if (w.news.length > 30) w.news.splice(0, w.news.length - 30);
     w.lastNewsAt = ed.createdAt;
@@ -448,7 +471,7 @@ const Life = (() => {
 
   return {
     STATS, blocked, cardsOn, userStateBlock, achievementAsk, apply, check, unlock, rollViral, afterReaction,
-    makeCard, pickCard, doActivity, doRelAction, makeWorldAchievements, makeNews, onEnter, afterEnter, queued,
+    makeCard, pickCard, doActivity, doRelAction, nap, makeWorldAchievements, makeNews, onEnter, afterEnter, queued,
     clearFresh: () => fresh.splice(0), fresh: () => [...fresh],
   };
 })();
@@ -506,7 +529,8 @@ function youHTML(w) {
   return `
     ${lifeBannerHTML(w)}
     <section class="life-card">
-      <div class="life-me">${avatarHTML(u, 56)}<div><div>${nameHTML(u)}</div><span class="muted">@${esc(u.handle)} · ${fmtCount(u.followers || 0)} followers</span></div></div>
+      <div class="life-me">${avatarHTML(u, 56)}<div><div>${nameHTML(u)}</div><span class="muted">@${esc(u.handle)} · ${fmtCount(u.followers || 0)} followers</span></div>
+        <span class="grow"></span><span class="life-day" title="${esc(worldDate(w))}">Day ${worldDay(w)}</span></div>
       <div class="fame">${fame}</div>
       ${statBarsHTML(w)}
     </section>
@@ -520,8 +544,11 @@ function youHTML(w) {
 
 function activitiesHTML(w) {
   const busy = S.lifeBusy;
-  return `<p class="muted pad-x">Spend your time. Each one changes your stats; doing the same thing again within 30 minutes gives less.</p>
-    <div class="act-grid">${ACTIVITIES.map((a) => `
+  return `<p class="muted pad-x">Spend your time. Each one changes your stats; doing the same thing again within 30 minutes gives less. A nap resets that.</p>
+    <div class="act-grid">
+      <button class="act-card nap-card" data-act="life-nap" ${busy ? 'disabled' : ''}>
+        <b>${I.moon}Take a nap</b><small>Sleep until tomorrow (day ${worldDay(w) + 1}). Rested, and everything feels fresh.</small>
+      </button>${ACTIVITIES.map((a) => `
       <button class="act-card ${busy === a.k ? 'loading' : ''}" data-act="life-do" data-k="${a.k}" ${busy ? 'disabled' : ''}>
         <b>${esc(a.label)}</b><small>${esc(a.desc)}</small>
       </button>`).join('')}</div>`;
@@ -558,7 +585,7 @@ function newsPaperHTML(w, ed) {
   const [lead, ...rest] = ed.stories;
   return `
     <div class="paper">
-      <div class="paper-mast"><span>${esc(w.name)}</span><h1>The Squawk Times</h1><span>${esc(new Date(ed.createdAt).toDateString())}</span></div>
+      <div class="paper-mast"><span>${esc(w.name)}</span><h1>The Squawk Times</h1><span>${esc(ed.date || new Date(ed.createdAt).toDateString())}</span></div>
       <h2 class="paper-head">${esc(ed.headline)}</h2>
       ${lead ? `<article class="paper-lead"><h3>${esc(lead.title)}</h3><p>${esc(lead.body)}</p></article>` : ''}
       <div class="paper-cols">${rest.map((s) => `<article><h4>${esc(s.title)}</h4><p>${esc(s.body)}</p></article>`).join('')}</div>
@@ -598,6 +625,7 @@ async function runLife(text, job, after) {
   const w = curWorld();
   if (!activeProvider()) return toast('Connect an AI first (Main menu → AI connections).', 'error');
   userActed(w);
+  Undo.mark(w, 'your last action');
   Life.clearFresh();
   lifeLoading(text);
   try {
@@ -639,6 +667,23 @@ ACTIONS['life-do'] = (el) => {
   runLife(`${a.label}${who ? ` with ${who}` : ''}…`, () => Life.doActivity(w.id, a.k, charId), () => maybeCardAfter(w));
 };
 
+// Skip to the next day. Characters squawk about the new morning and the next paper comes out.
+ACTIONS['life-nap'] = () => {
+  const w = curWorld();
+  if (S.lifeBusy) return;
+  userActed(w);
+  Undo.mark(w, 'your nap');
+  const out = Life.nap(w);
+  lifeLoading('');
+  lifeResult(out.title, out.story, out.res, out.note);
+  refreshWorld();
+  if (!activeProvider()) return;
+  Engine.overnight(w.id);
+  Life.queued(() => Life.makeNews(w.id, { force: true }))
+    .then((ed) => { if (ed && inWorld(w.id)) showNews(ed, true); })
+    .catch((e) => { if (!/undo/i.test(e.message)) toast(`The Squawk Times: ${e.message}`, 'error'); });
+};
+
 ACTIONS['rel-act'] = (el) => {
   const w = curWorld(), c = getChar(el.dataset.id), act = REL_ACTIONS.find((x) => x.k === el.dataset.k);
   if (!c || !act) return;
@@ -664,6 +709,7 @@ ACTIONS['card-open'] = () => openCard();
 ACTIONS['card-pick'] = (el) => {
   const w = curWorld();
   userActed(w);
+  Undo.mark(w, 'your choice');
   Life.clearFresh();
   const out = Life.pickCard(w, +el.dataset.i);
   if (!out) return closeModal();

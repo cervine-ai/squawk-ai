@@ -345,6 +345,7 @@ ACTIONS['save-world'] = () => {
     // Keep things that change outside this editor (timeline, DMs, events, profile settings).
     const { squawks, notifications, lastOpened, dms, events, relationships, autoDm, aiSinceUser, bonds, log } = w;
     const { stats, achievements, worldAchievements, counters, blocked, fame, pendingCard, news, lastNewsAt, activityLog } = w;
+    Undo.clear(w); // undo would also roll back these settings
     Object.assign(w, d, { squawks, notifications, lastOpened, dms, events, relationships, autoDm, aiSinceUser, bonds, log },
       { stats, achievements, worldAchievements, counters, blocked, fame, pendingCard, news, lastNewsAt, activityLog });
     if (d.traits?.length) w.traitsAsked = true;

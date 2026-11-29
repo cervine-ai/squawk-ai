@@ -97,6 +97,7 @@ ACTIONS['rel-save'] = async (el) => {
   if (d.savePreset && !relPresets().some((p) => p.name.toLowerCase() === name.toLowerCase())) {
     Store.data.relationshipPresets.push({ name, description });
   }
+  Undo.mark(w, 'the relationship change');
   w.relationships[d.charId] = { name, description };
   userActed(w);
   Store.save();
@@ -164,7 +165,7 @@ function dmChatShellHTML(w, charId) {
     ${Life.blocked(w, c.id)
       ? `<div class="dm-compose dm-blocked">${esc(c.name)} has blocked you. You can't message them until things get better between you.</div>`
       : `<div class="dm-compose">
-      <textarea id="dm-input" rows="1" placeholder="Start a new message" maxlength="1000"></textarea>
+      <textarea id="dm-input" rows="1" placeholder="Start a new message" maxlength="1000">${S.dmDraft?.charId === c.id ? esc(S.dmDraft.text) : ''}</textarea>
       <button class="icon-btn accent" data-act="dm-send" title="Send (Enter)">${I.send}</button>
     </div>`}`;
 }
@@ -205,8 +206,10 @@ function sendDm() {
   const input = $('#dm-input');
   const text = input?.value.trim();
   if (!text) return;
+  S.dmDraft = null;
   const charId = S.route.dmId;
   if (Life.blocked(w, charId)) return toast(`${getChar(charId)?.name || 'They'} blocked you.`, 'error');
+  Undo.mark(w, 'your message', () => { S.dmDraft = { charId, text }; });
   dmThread(w, charId).push({ id: uid(), from: 'user', text, createdAt: Date.now(), read: true });
   userActed(w);
   Store.save();
@@ -244,6 +247,7 @@ ACTIONS['dm-quest'] = (el) => {
   if (!activeProvider()) return toast('Connect an AI first (Main menu → AI connections).', 'error');
   if (Life.blocked(w, id)) return toast(`${getChar(id)?.name || 'They'} blocked you.`, 'error');
   userActed(w);
+  Undo.mark(w, 'starting the quest');
   const ev = Engine.startEvent(w.id, id, { quest: true });
   S.eventId = ev.id;
   drawEvent();
@@ -317,6 +321,7 @@ ACTIONS['ev-start'] = () => {
   const premise = st.mode === 'own' ? st.premise.trim() : '';
   if (st.mode === 'own' && !premise) return toast('Describe your scene first, or pick “Surprise me”.', 'error');
   userActed(w);
+  Undo.mark(w, 'starting the event');
   const ev = Engine.startEvent(w.id, st.charId, { premise });
   S.modalRedraw = null;
   S.eventId = ev.id;
@@ -400,6 +405,7 @@ ACTIONS['event-act'] = () => {
   if (!ev || ev.busy || ev.done || ev.ended) return; // keep the text until the narrator is ready
   S.eventDraft = '';
   userActed(w);
+  Undo.mark(w, 'your move', () => { S.eventDraft = text; });
   Engine.actInEvent(w.id, S.eventId, text);
   drawEvent();
 };
@@ -452,6 +458,7 @@ ACTIONS['ev-alt'] = (el) => {
 ACTIONS['event-end'] = () => {
   const w = curWorld();
   const id = S.eventId;
+  Undo.mark(w, w.events.find((e) => e.id === id)?.quest ? 'ending the quest' : 'ending the event');
   Engine.endEvent(w.id, id).then(() => { if (S.eventId === id) drawEvent(); });
   drawEvent();
 };

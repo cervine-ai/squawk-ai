@@ -69,6 +69,7 @@ function renderWorld() {
     <div class="m-backdrop" data-act="drawer"></div>
     ${tabBarHTML()}
     <button class="fab" data-act="compose-modal" title="Squawk">${I.feather}</button>
+    <button class="undo-fab" id="undo-fab" data-act="undo" hidden>${I.undo}<span>Undo</span></button>
   </div>`;
   refreshWorld();
   for (const cid of ['home', 'reply']) if (S.compose[cid]) updateComposer(cid); // fit saved drafts
@@ -96,6 +97,7 @@ function navHTML(w) {
       <button class="nav-item ${isMe ? 'on' : ''}" data-act="profile" data-pid="user">${I.user}<span>Profile</span></button>
       <button class="nav-item" data-act="edit-world" data-id="${w.id}">${I.sliders}<span>World settings</span></button>
       <button class="nav-item" data-act="nav-menu">${I.grid}<span>Main menu</span></button>
+      <button class="nav-item undo-nav" id="undo-nav" data-act="undo" hidden>${I.undo}<span>Undo</span></button>
     </nav>
     <button class="btn primary squawk-btn" data-act="compose-modal"><span class="lbl">Squawk</span>${I.feather}</button>
     <div class="nav-user" data-act="profile" data-pid="user">
@@ -144,6 +146,31 @@ function centerHTML(w) {
   }
 }
 
+// ---------- undo ----------
+
+function updateUndoButtons() {
+  const last = S.route.screen === 'world' && Undo.last(curWorld());
+  for (const el of [$('#undo-nav'), $('#undo-fab')]) {
+    if (!el) continue;
+    el.hidden = !last;
+    if (last) el.title = `Undo ${last.label}`;
+  }
+}
+
+// Puts the world back to how it was right before your last action.
+ACTIONS['undo'] = () => {
+  const w = curWorld();
+  const evId = S.eventId;
+  const e = w && Undo.undo(w);
+  if (!e) return;
+  closeModal();
+  if (S.route.view === 'thread' && !findSq(curWorld(), S.route.threadId)) { S.route = S.stack.pop() || { screen: 'world', worldId: w.id, view: 'home' }; }
+  renderWorld();
+  // Undoing a move in an event or quest keeps you in it.
+  if (evId && curWorld().events.some((x) => x.id === evId && x.turns.length)) { S.eventId = evId; drawEvent(); }
+  toast(`Undid ${e.label}`, 'ok');
+};
+
 // Re-render everything that depends on data, leaving inputs alone.
 function refreshWorld() {
   const w = curWorld();
@@ -170,6 +197,7 @@ function refreshWorld() {
   else if (r.view === 'thread') { top.innerHTML = threadTopHTML(w, r.threadId); list.innerHTML = childrenOf(w, r.threadId).map((s) => squawkHTML(w, s)).join(''); }
 
   $('#side-dyn').innerHTML = sideHTML(w);
+  updateUndoButtons();
   const unread = w.notifications.filter((n) => !n.read).length;
   setBadge('notif', unread);
   const logUnread = w.log.filter((l) => !l.read).length;
@@ -462,6 +490,7 @@ function sqFromEl(el) { return findSq(curWorld(), el.dataset.id); }
 ACTIONS['like'] = (el) => {
   userActed(curWorld());
   const sq = sqFromEl(el);
+  Undo.mark(curWorld(), sq.liked ? 'your unlike' : 'your like');
   sq.liked = !sq.liked;
   sq.likes = Math.max(0, sq.likes + (sq.liked ? 1 : -1));
   Store.save();
@@ -471,6 +500,7 @@ ACTIONS['like'] = (el) => {
 ACTIONS['resquawk'] = (el) => {
   userActed(curWorld());
   const sq = sqFromEl(el);
+  Undo.mark(curWorld(), sq.resquawked ? 'your un-resquawk' : 'your resquawk');
   sq.resquawked = !sq.resquawked;
   sq.resquawks = Math.max(0, sq.resquawks + (sq.resquawked ? 1 : -1));
   Store.save();
@@ -506,6 +536,7 @@ ACTIONS['more'] = (el) => {
     run: async () => {
       const n = replyCount(w, sq.id);
       if (!(await confirmBox(n ? `Delete this squawk and its replies?` : 'Delete this squawk?'))) return;
+      Undo.mark(w, 'deleting that squawk');
       deleteSquawk(w, sq.id);
       if (S.route.view === 'thread' && !findSq(w, S.route.threadId)) ACTIONS.back();
       else refreshWorld();
@@ -583,7 +614,9 @@ function submitComposer(cid) {
   if ((!text && !d.image) || text.length > MAX_LEN) return;
   const parentId = box.dataset.parent || null;
   if (parentId && !findSq(w, parentId)) return toast('That squawk was deleted.', 'error');
-  const sq = addSquawk(w, { authorId: 'user', text, image: d.image, parentId });
+  const image = d.image;
+  Undo.mark(w, parentId ? 'your reply' : 'your squawk', () => { S.compose[cid === 'modal' ? 'home' : cid] = { text, image }; });
+  const sq = addSquawk(w, { authorId: 'user', text, image, parentId });
   S.compose[cid] = { text: '', image: null };
   userActed(w);
   if (cid === 'modal') closeModal();
@@ -646,7 +679,7 @@ function logHTML(w) {
     const dmWith = l.kind === 'dm' && (getChar(l.dmId) || author(w, l.dmId));
     const label = l.label || (l.kind === 'event' ? 'You finished an event' : l.kind === 'reply' ? 'You replied' : dmWith ? `You messaged ${dmWith.name}` : 'You squawked');
     const quoted = !l.label || l.kind === 'viral' || l.kind === 'cancel';
-    const icon = { event: I.sparkle, quest: I.quest, dm: I.mail, activity: I.life, card: I.cards, action: I.heart, viral: I.views, cancel: I.x, comeback: I.refresh }[l.kind] || I.feather;
+    const icon = { event: I.sparkle, quest: I.quest, dm: I.mail, nap: I.moon, activity: I.life, card: I.cards, action: I.heart, viral: I.views, cancel: I.x, comeback: I.refresh }[l.kind] || I.feather;
     const statChips = STATS.filter((x) => l.stats?.[x.k]).map((x) => `<span class="delta ${l.stats[x.k] > 0 ? 'pos' : 'neg'}">${l.stats[x.k] > 0 ? '+' : ''}${l.stats[x.k]} ${x.label}</span>`).join('');
     const link = l.eventId ? `data-act="view-event" data-id="${l.eventId}"` : l.dmId ? `data-act="open-dm" data-id="${l.dmId}"` : findSq(w, l.squawkId) ? `data-act="open" data-id="${l.squawkId}"` : '';
     const rows = l.entries.map((e) => {

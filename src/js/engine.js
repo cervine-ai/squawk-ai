@@ -16,10 +16,17 @@ const Engine = (() => {
   let pending = 0;
   const typing = new Map(); // `${worldId}:${actorId}` -> count
 
-  function enqueue(job, { auto = false } = {}) {
+  // Jobs queued before an undo are skipped (onSkip is told), since they belong to the undone past.
+  const SKIPPED = Symbol('skipped');
+  function enqueue(job, { auto = false, onSkip } = {}) {
     pending++;
-    const run = queue.then(job).then(
-      () => emit('ai-ok', { auto }),
+    const epoch = Undo.epoch;
+    const run = queue.then(() => {
+      if (epoch === Undo.epoch) return job();
+      onSkip?.();
+      return SKIPPED;
+    }).then(
+      (r) => { if (r !== SKIPPED) emit('ai-ok', { auto }); },
       (error) => emit('ai-error', { error, auto }),
     ).finally(() => { pending--; });
     queue = run;
@@ -876,11 +883,20 @@ ${ev.premise}
   }
 
   // For life.js: one JSON-returning AI call, run through the queue.
+  // After a nap: a few accounts squawk about the new morning (unless world activity is off).
+  function overnight(worldId) {
+    const w = getWorld(worldId);
+    if (!w || w.interaction.activity === 'off') return;
+    for (const c of shuffle(worldActors(w)).slice(0, randInt(2, 4))) {
+      enqueue(() => genPost(worldId, c.id, `It's a new morning in ${w.name} (${worldDate(w)}). You might squawk about how your night went, your plans for today, or something left over from yesterday.`));
+    }
+  }
+
   const json = (messages, temperature = 1) => raw(messages, temperature).then(parseJson);
   const post = (worldId, actorId, hint) => enqueue(() => genPost(worldId, actorId, hint));
 
   return {
-    json, enqueue, withTyping, post, characterCard, relationshipBlock, userActivity,
+    json, enqueue, withTyping, post, overnight, characterCard, relationshipBlock, userActivity,
     onUserSquawk, tick, wake, regenerate, test, typingIn,
     replyToDm, startDm, describeRelationship,
     startEvent, actInEvent, endEvent, regenEventTurn, ensureNpcs, react,

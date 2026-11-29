@@ -618,7 +618,8 @@ textarea { resize: vertical; line-height: 1.4; }
   .dm-intro { padding: 18px 12px 14px; }
 
   /* dialogs become full-screen sheets */
-  .modal-back { padding: 0; align-items: stretch; }
+  /* flex-start, not stretch: a stretched sheet is exactly screen-high and clips long content */
+  .modal-back { padding: 0; align-items: flex-start; }
   .modal { width: 100%; max-width: 100%; min-height: 100%; border-radius: 0; padding-top: var(--sat); padding-bottom: var(--sab); }
   .modal.event-modal { max-height: none; height: 100%; }
   .modal.bare { min-height: 0; margin: auto; padding: 0; }
@@ -975,4 +976,27 @@ textarea { resize: vertical; line-height: 1.4; }
 .quest-card.live .quest-state { background: rgba(29, 155, 240, 0.15); color: #1d9bf0; }
 @media (max-width: 700px) {
   .quest-btn { padding: 0 12px; height: 34px; }
+}
+
+/* v1.8 undo */
+.undo-nav[hidden], .undo-fab[hidden] { display: none !important; }
+.undo-nav .ic { color: var(--accent); }
+.undo-fab { display: none; }
+@media (max-width: 700px) {
+  .undo-fab {
+    display: flex; align-items: center; gap: 6px; position: fixed; left: 16px; bottom: calc(78px + var(--sab)); z-index: 31;
+    height: 40px; padding: 0 14px 0 12px; border-radius: 999px; border: 1px solid var(--line);
+    background: rgba(22, 24, 28, 0.94); color: var(--text); font-weight: 700; font-size: 14px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  }
+  .undo-fab .ic { width: 18px; height: 18px; color: var(--accent); }
+  .x:has(.dm-compose) .undo-fab { bottom: calc(76px + var(--sab)); }
+}
+
+/* v1.8 nap */
+.nap-card { background: linear-gradient(135deg, #1b1f3a, #16181c); border-color: #33386a; }
+.nap-card b { display: flex; align-items: center; gap: 6px; }
+.nap-card b .ic { width: 18px; height: 18px; color: #ffd400; }
+.life-day { flex-shrink: 0; align-self: flex-start; font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: rgba(255, 212, 0, 0.12); color: #ffd400; }
+@media (max-width: 700px) {
+  #toasts { bottom: calc(126px + var(--sab)); } /* clear of the Undo button */
 }

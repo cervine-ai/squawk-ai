@@ -346,19 +346,35 @@ function exploreHTML(w, query) {
 function notificationsHTML(w) {
   const ns = [...w.notifications].reverse().slice(0, 200);
   if (!ns.length) return `<div class="empty-state"><h3>Nothing to see here — yet</h3><p>Likes, replies and @mentions from characters show up here.</p></div>`;
-  return ns.map((n) => {
+  // Likes and resquawks of the same squawk become one row ("Edgar and 13 others liked…"),
+  // placed where the newest of them is.
+  const rows = [];
+  const groups = new Map();
+  for (const n of ns) {
+    if (n.type !== 'like' && n.type !== 'resquawk') { rows.push(n); continue; }
+    const key = `${n.type}:${n.squawkId}`;
+    let g = groups.get(key);
+    if (!g) { g = { group: true, type: n.type, squawkId: n.squawkId, createdAt: n.createdAt, read: true, actorIds: [] }; groups.set(key, g); rows.push(g); }
+    if (!g.actorIds.includes(n.actorId)) g.actorIds.push(n.actorId);
+    if (!n.read) g.read = false;
+  }
+  return rows.map((n) => {
     const sq = findSq(w, n.squawkId);
     if (!sq) return '';
-    const a = author(w, n.actorId);
-    if (n.type === 'reply' || n.type === 'mention') {
+    if (!n.group) {
       return `<div class="notif-wrap ${n.read ? '' : 'unread'}">${squawkHTML(w, sq, { label: n.type === 'mention' ? `${I.bell}<span>Mentioned you</span>` : '' })}</div>`;
     }
-    const icon = n.type === 'like' ? `<span class="n-ic like">${I.heartFill}</span>` : `<span class="n-ic rs">${I.resquawk}</span>`;
+    const like = n.type === 'like';
+    const a = author(w, n.actorIds[0]);
+    // Everyone counts, not only the accounts that sent a notification (your own like doesn't).
+    const total = Math.max(n.actorIds.length, like ? sq.likes - (sq.liked ? 1 : 0) : sq.resquawks - (sq.resquawked ? 1 : 0));
+    const others = total - 1;
+    const shown = n.actorIds.slice(0, 10);
     return `<div class="notif ${n.read ? '' : 'unread'}" data-act="open" data-id="${sq.id}">
-      ${icon}
+      ${like ? `<span class="n-ic like">${I.heartFill}</span>` : `<span class="n-ic rs">${I.resquawk}</span>`}
       <div class="notif-body">
-        ${avatarHTML(a, 32, true)}
-        <p><b>${esc(a.name)}</b> ${n.type === 'like' ? 'liked' : 'resquawked'} your ${sq.parentId ? 'reply' : 'squawk'}</p>
+        <div class="n-avs">${shown.map((id) => avatarHTML(author(w, id), 32, true)).join('')}</div>
+        <p><b>${esc(a.name)}</b>${others > 0 ? ` and ${fmtCount(others)} other${others === 1 ? '' : 's'}` : ''} ${like ? 'liked' : 'resquawked'} your ${sq.parentId ? 'reply' : 'squawk'} <span class="muted">· ${timeAgo(n.createdAt)}</span></p>
         <p class="muted">${esc(sq.text.slice(0, 200)) || '[image]'}</p>
       </div>
     </div>`;

@@ -294,8 +294,9 @@ textarea { resize: vertical; line-height: 1.4; }
 .n-ic.like { color: var(--like); }
 .n-ic.rs { color: var(--rs); }
 .notif-body { flex: 1; min-width: 0; }
+.n-avs { display: flex; flex-wrap: wrap; gap: 4px; }
 .notif-body p { margin: 8px 0 0; line-height: 1.35; }
-.notif-body p.muted { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notif-body p.muted { margin-top: 4px; overflow: hidden; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 
 /* explore & side */
 .list-title { font-size: 20px; margin: 0; padding: 14px 16px 6px; }

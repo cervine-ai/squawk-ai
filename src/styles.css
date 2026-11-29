@@ -842,3 +842,7 @@ textarea { resize: vertical; line-height: 1.4; }
   .update-modal .modal-foot .btn { flex: 1 1 auto; }
   .update-modal .modal-foot .grow { display: none; }
 }
+
+/* editing event narration */
+.ev-editing textarea { width: 100%; font-family: Georgia, "Times New Roman", serif; font-size: 16px; line-height: 1.55; resize: vertical; margin-bottom: 8px; }
+.side-card .event-btn { width: 100%; margin: 2px 0 0; }

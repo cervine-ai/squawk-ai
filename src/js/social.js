@@ -291,10 +291,17 @@ function eventHTML(w, ev) {
   const log = ev.turns.map((t, i) => {
     if (t.role === 'user') return `<div class="ev-you"><span>You</span>${paras(t.text)}</div>`;
     const n = t.alts?.length || 1;
+    if (i === lastIdx && ready && S.evEdit?.eventId === ev.id) {
+      return `<div class="ev-narr ev-editing">
+        <textarea id="ev-edit-text" rows="8">${esc(S.evEdit.text)}</textarea>
+        <div class="ev-alt"><button class="btn ghost sm" data-act="ev-edit-cancel">Cancel</button><button class="btn primary sm" data-act="ev-edit-save">${I.check}<span>Save</span></button></div>
+      </div>`;
+    }
     const controls = i === lastIdx && ready
       ? `<div class="ev-alt">
           ${n > 1 ? `<button class="icon-btn" data-act="ev-alt" data-dir="-1" title="Previous version" ${t.alt === 0 ? 'disabled' : ''}>‹</button><span class="muted">${(t.alt ?? 0) + 1} / ${n}</span><button class="icon-btn" data-act="ev-alt" data-dir="1" title="Next version" ${t.alt === n - 1 ? 'disabled' : ''}>›</button>` : ''}
           <button class="btn ghost sm" data-act="ev-regen">${I.refresh}<span>Regenerate</span></button>
+          <button class="btn ghost sm" data-act="ev-edit">${I.edit}<span>Edit</span></button>
         </div>`
       : '';
     return `<div class="ev-narr ev-in">${paras(t.text)}${controls}</div>`;
@@ -333,12 +340,12 @@ function drawEvent() {
   const modal = $('#modal-root .modal.event-modal');
   if (modal) modal.innerHTML = eventHTML(w, ev);
   else {
-    openModal(eventHTML(w, ev), { wide: true, onClose: () => { S.eventId = null; } });
+    openModal(eventHTML(w, ev), { wide: true, onClose: () => { S.eventId = null; S.evEdit = null; } });
     $('#modal-root .modal').classList.add('event-modal');
   }
   const log = $('#event-log');
   if (log) log.scrollTop = log.scrollHeight;
-  $('#event-input:not([disabled])')?.focus();
+  ($('#ev-edit-text') || $('#event-input:not([disabled])'))?.focus();
 }
 
 ACTIONS['event-act'] = () => {
@@ -353,7 +360,33 @@ ACTIONS['event-act'] = () => {
   drawEvent();
 };
 
+// Edit the latest narration by hand; the story continues from the edited text.
+ACTIONS['ev-edit'] = () => {
+  const ev = curWorld().events.find((e) => e.id === S.eventId);
+  const last = ev?.turns.at(-1);
+  if (!last || last.role !== 'narrator' || ev.busy) return;
+  S.evEdit = { eventId: ev.id, text: last.text };
+  drawEvent();
+};
+
+ACTIONS['ev-edit-cancel'] = () => { S.evEdit = null; drawEvent(); };
+
+ACTIONS['ev-edit-save'] = () => {
+  const ev = curWorld().events.find((e) => e.id === S.eventId);
+  const last = ev?.turns.at(-1);
+  const text = (S.evEdit?.text || '').trim();
+  if (!text) return toast("The scene can't be empty.", 'error');
+  if (last?.role === 'narrator') {
+    last.text = text;
+    if (last.alts) last.alts[last.alt ?? 0].text = text; // keep the version switcher in step
+    Store.save();
+  }
+  S.evEdit = null;
+  drawEvent();
+};
+
 ACTIONS['ev-regen'] = () => {
+  S.evEdit = null;
   Engine.regenEventTurn(curWorld().id, S.eventId);
   drawEvent();
 };

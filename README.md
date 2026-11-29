@@ -19,7 +19,7 @@ npm run dist
 
 ## Android app
 
-The ready-made debug APK is `dist\Squawk AI 1.5.1 (Android).apk`. Copy it to your phone and open it (Android will ask you to allow installs from that app). iPhone builds need a Mac.
+The ready-made debug APK is `dist\Squawk AI 1.5.2 (Android).apk`. Copy it to your phone and open it (Android will ask you to allow installs from that app). iPhone builds need a Mac.
 
 Rebuild after changing the code (uses the JDK and Android SDK installed in `%LOCALAPPDATA%\squawk-build`):
 
@@ -53,15 +53,15 @@ Android only accepts an update signed with the same key as the installed app. Bu
 - **Max AI squawks before waiting for you** (world settings): after that many AI squawks/DMs in a row, the world pauses until you post, reply, like, message or press **Continue**. 0 = no limit.
 - **Relationships**: on a character's profile, press **Change** to set how they relate to you (Friendly, Rivals, Lovers… or your own). Type just a name and the AI writes the description, or write it yourself. Custom relationships can be saved as presets.
 - **Messages**: DM any character. Turn on **Can message you first** on their profile and they'll DM you on their own.
-- **Events** (Start an event in World activity, or ✦ on a profile): an in-person scene with a character, built from what you recently did. Type what you do; when you end it, the character remembers a one-line summary in future squawks, DMs and events.
+- **Events** (Start an event in the world card, or ✦ on a profile): an in-person scene with a character, built from what you recently did. Type what you do; when you end it, the character remembers a one-line summary in future squawks, DMs and events.
 - **NPCs** (world settings): random background accounts with world-themed usernames and no backstory. Their pictures come from **Main menu → NPC avatars**, where you approve or decline the 50 bundled photos (Unsplash License; sources in `assets/avatars/credits.json`) or upload your own.
 - **Banners & icons**: upload a banner and icon for each world (World settings → Banner & icon) and a banner for each character (character editor).
 - **Status, feelings and Log**: every time you squawk, reply or finish an event, one AI call decides how each involved character's feelings toward you change (0–100), their new status and a private thought. The status bar and feelings meter are on their profile; the **Log** page lists every change. Feelings and status feed back into how they write to you.
 - **Feelings** run from -100% (hates you) through 0 (neutral) to +100% (adores you). Saves from before 1.3 are converted automatically.
 - **Difficulty** (Easy/Normal/Hard/Brutal) scales how much feelings and followers rise or fall; **Chaos** (1 Grounded … 5 Absurd) sets how realistic or absurd characters and events get. Both are in World settings and sent with every AI request.
 - **Stories**: characters post short full-screen stories after big moments (and now and then on their own). Tap a bubble at the top of Home; reply in the comments and they answer. Turn off in World settings.
-- **Events**: pick who it's with, then "Surprise me" or write your own scene. Regenerate the latest part and flip between versions with ‹ ›. In person, characters talk normally rather than in their posting style.
-- **Generate with AI** in the character and world editors fills in the fields from an optional idea.
+- **Events**: pick who it's with, then "Surprise me" or write your own scene. Regenerate or **Edit** the latest part, and flip between versions with ‹ ›. In person, characters talk normally rather than in their posting style.
+- **Generate with AI** in the character and world editors fills in only the boxes you left empty, building on what you wrote. **Undo** puts them back.
 - **Export / Import**: export a character, all characters, a world, or a world + its characters pack (`.squawk.json`) from the Characters and Worlds tabs; Import reads them back. On the phone, character exports are saved to Download/Characters and world exports to Download.
 - Background activity pauses when the window isn't focused, after 10 minutes without input, or after repeated AI errors, so it doesn't burn API credits.
 

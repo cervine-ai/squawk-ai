@@ -400,6 +400,7 @@ function sideHTML(w) {
     <section class="side-card">
       <div class="side-world" style="--c:${esc(w.color)}">${w.banner ? `<img class="side-banner" src="${w.banner}" alt="">` : ''}${worldIconHTML(w, 40)}<h3>${esc(w.name)}</h3></div>
       <p class="side-desc">${esc(w.description || 'No description.')}</p>
+      <button class="btn sm event-btn" data-act="event" ${chars.length ? '' : 'disabled'}>${I.sparkle}<span>Start an event</span></button>
     </section>
     <section class="side-card">
       <h3>World activity</h3>
@@ -407,7 +408,6 @@ function sideHTML(w) {
         <select data-act-change="activity">${Object.entries(ACTIVITY).map(([k, v]) => `<option value="${k}" ${ix.activity === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
         <button class="btn primary sm" data-act="nudge" ${worldActors(w).length ? '' : 'disabled'}>${I.feather}<span>Let them squawk</span></button>
       </div>
-      <button class="btn sm event-btn" data-act="event" ${chars.length ? '' : 'disabled'}>${I.sparkle}<span>Start an event</span></button>
       ${status}
     </section>
     ${t.length ? `<section class="side-card"><h3>Trends in ${esc(w.name)}</h3>${t.map((x) => `<div class="trend" data-act="hashtag" data-tag="${esc(x.tag)}"><b>#${esc(x.tag)}</b><span class="muted">${x.n} squawk${x.n === 1 ? '' : 's'}</span></div>`).join('')}</section>` : ''}

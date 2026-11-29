@@ -143,6 +143,7 @@ document.addEventListener('input', (e) => {
   }
   if (t.id === 'event-input') { S.eventDraft = t.value; return; }
   if (t.id === 'ev-premise') { S.evSetup.premise = t.value; return; }
+  if (t.id === 'ev-edit-text') { S.evEdit.text = t.value; return; }
   if (t.id === 'story-input') { S.story.draft = t.value; return; }
   if (t.id === 'dm-input') {
     t.style.height = 'auto';

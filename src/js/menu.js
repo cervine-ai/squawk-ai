@@ -219,7 +219,8 @@ function worldEditHTML() {
       ${field('World rules', 'rules', { type: 'textarea', rows: 4, placeholder: 'Rules every character must follow. One per line.\ne.g. Magic is real but illegal.\nNobody knows the user is a time traveller.', hint: 'Sent to the AI with every squawk.' })}
       <div class="gen-wrap">
         <button class="btn ghost sm gen-btn" data-act="gen-world">${I.sparkle}<span>Generate with AI</span></button>
-        <small class="muted">Fills in the description and rules from the name and description you've written so far.</small>
+        ${S.genUndo?.draftId === d.id ? `<button class="btn ghost sm" data-act="gen-undo">${I.undo}<span>Undo</span></button>` : ''}
+        <small class="muted">Fills in only the empty boxes, based on what you've written.</small>
       </div>
     </section>
 
@@ -400,7 +401,8 @@ function charEditHTML() {
       ${field('Example squawks (optional)', 'examples', { type: 'textarea', rows: 3, placeholder: 'A few sample posts, one per line, to nail their voice.' })}
       <div class="gen-wrap">
         <button class="btn ghost sm gen-btn" data-act="gen-char">${I.sparkle}<span>Generate with AI</span></button>
-        <small class="muted">Fills in the rest from the name, bio and personality you've written so far.</small>
+        ${S.genUndo?.draftId === d.id ? `<button class="btn ghost sm" data-act="gen-undo">${I.undo}<span>Undo</span></button>` : ''}
+        <small class="muted">Fills in only the empty boxes, based on what you've written.</small>
       </div>
     </section>
     ${used.length ? `<p class="muted pad">In worlds: ${used.map(esc).join(', ')}</p>` : ''}`;
@@ -709,14 +711,25 @@ ACTIONS['pick-icon'] = async (el) => {
 // What the user has typed so far, as the seed for generation.
 const seedText = (pairs) => pairs.filter(([, v]) => String(v || '').trim()).map(([k, v]) => `${k}: ${String(v).trim()}`).join('\n');
 
-async function runGenerate(el, fn) {
+const isBlank = (v) => !String(v ?? '').trim();
+
+// Generates text for the editor's empty boxes only; boxes with anything in them are left alone.
+// The previous values are kept so Undo can put them back.
+async function runGenerate(el, keys, fn) {
+  const d = S.draft;
+  const empty = keys.filter((k) => isBlank(d[k]));
+  if (!empty.length) return toast('Every box already has text. Clear the ones you want the AI to write.');
   if (!activeProvider()) return toast('Connect an AI first (Main menu → AI connections).', 'error');
   el.disabled = true;
   el.classList.add('loading');
   try {
-    Object.assign(S.draft, await fn());
+    const gen = await fn();
+    if (S.draft !== d) return; // left the editor meanwhile
+    const before = {};
+    for (const k of empty) if (!isBlank(gen[k])) { before[k] = d[k]; d[k] = gen[k]; }
+    S.genUndo = Object.keys(before).length ? { draftId: d.id, before } : null;
     render();
-    toast('Generated. Check it over, then save.', 'ok');
+    toast(S.genUndo ? `Filled in: ${Object.keys(before).join(', ')}. Check it over, then save.` : 'The AI had nothing new to add.', 'ok');
   } catch (err) {
     toast(err.message, 'error');
     el.disabled = false;
@@ -724,25 +737,32 @@ async function runGenerate(el, fn) {
   }
 }
 
-ACTIONS['gen-char'] = (el) => runGenerate(el, async () => {
+ACTIONS['gen-undo'] = () => {
+  const u = S.genUndo;
+  if (!u || u.draftId !== S.draft?.id) return;
+  Object.assign(S.draft, u.before);
+  S.genUndo = null;
+  render();
+  toast('Undone');
+};
+
+ACTIONS['gen-char'] = (el) => runGenerate(el, ['name', 'handle', 'bio', 'personality', 'style', 'examples'], async () => {
   const d = S.draft;
   const parent = S.route.parentDraft;
   const ch = await Engine.generateCharacter(
-    seedText([['Name', d.name], ['Bio', d.bio], ['Personality', d.personality], ['Writing style', d.style]]),
+    seedText([['Name', d.name], ['Bio', d.bio], ['Personality', d.personality], ['Writing style', d.style], ['Example squawks', d.examples]]),
     parent ? `${parent.name || 'unnamed world'}: ${parent.description || ''}` : '',
   );
-  if (d.name.trim()) { ch.name = d.name.trim(); if (cleanHandle(d.handle)) ch.handle = cleanHandle(d.handle); } // keep what they chose
+  if (!isBlank(d.name)) ch.handle = handleFromName(d.name); // a missing handle should match the name they chose
   // keep the handle unique among characters
   let h = ch.handle, n = 2;
   while (Store.data.characters.some((c) => c.id !== S.draft.id && c.handle.toLowerCase() === h.toLowerCase())) h = `${ch.handle.slice(0, 17)}${n++}`;
   return { ...ch, handle: h };
 });
 
-ACTIONS['gen-world'] = (el) => runGenerate(el, async () => {
+ACTIONS['gen-world'] = (el) => runGenerate(el, ['name', 'description', 'rules'], () => {
   const d = S.draft;
-  const gen = await Engine.generateWorld(seedText([['Name', d.name], ['Description', d.description], ['Rules so far', d.rules]]));
-  if (d.name.trim()) gen.name = d.name.trim(); // keep the name they chose
-  return gen;
+  return Engine.generateWorld(seedText([['Name', d.name], ['Description', d.description], ['Rules so far', d.rules]]));
 });
 
 // ---------- play-as chooser (world editor + enter picker) ----------

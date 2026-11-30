@@ -62,7 +62,7 @@ code { background: var(--bg3); padding: 1px 6px; border-radius: 6px; font-size: 
 .link-btn { color: var(--accent); padding: 12px 0 0; }
 .pill { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: rgba(76, 125, 255, 0.15); color: var(--accent); }
 
-input[type=text], input[type=password], input[type=number], input:not([type]), textarea, select {
+input[type=text], input[type=password], input[type=number], input[type=date], input:not([type]), textarea, select {
   width: 100%; background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; outline: none; transition: border 0.15s;
 }
 input:focus, textarea:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -1001,3 +1001,6 @@ textarea { resize: vertical; line-height: 1.4; }
 @media (max-width: 700px) {
   #toasts { bottom: calc(126px + var(--sab)); } /* clear of the Undo button */
 }
+
+/* v1.10 world start date */
+input[type=date] { color-scheme: dark; color: var(--text); font: inherit; }

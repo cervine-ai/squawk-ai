@@ -31,9 +31,6 @@ const MAX_TRAITS = 2;
 const VERIFIED_AT = 2500;
 const ROMANTIC = /dating|lover|partner|married|spouse|girlfriend|boyfriend|engaged|crush/i;
 
-// The world's calendar runs one day ahead for every nap you take.
-const worldDay = (w) => (w.naps || 0) + 1;
-const worldDate = (w) => new Date(Date.now() + (w.naps || 0) * 86_400_000).toDateString();
 
 const charsAt = (w, test) => worldChars(w).filter((c) => test(bondOf(w, c.id).affinity)).length;
 
@@ -106,7 +103,9 @@ const Life = (() => {
       `Stats (0-100): ${STATS.map((x) => `${x.label} ${Math.round(s[x.k])}`).join(', ')}.`,
       traits.length && `Traits: ${traits.map((t) => t.prompt).join('; ')}.`,
       `Followers: ${fmtCount(u.followers || 0)}${w.fame.verified ? ', verified on Squawk' : ''}.`,
-      `It's ${worldDate(w)}${w.wokeAt && Date.now() - w.wokeAt < 30 * 60_000 ? ', a new day: they just woke up from a good sleep' : ''}.`,
+      w.wokeAt && Date.now() - w.wokeAt < 30 * 60_000
+        ? `It's a new day${w.startDate ? '' : ` (${worldDate(w)})`}: they just woke up from a good sleep.`
+        : !w.startDate && `It's ${worldDate(w)}.`,
       s.health < 20 && 'Their health is poor right now.',
       s.happiness < 20 && 'They have been miserable lately.',
       w.fame.cancelled && "They were recently CANCELLED on Squawk: the timeline turned on them and many accounts are wary of them, mocking them or openly critical until they win people back.",
@@ -380,6 +379,7 @@ const Life = (() => {
   // Sleep until tomorrow: the world moves one day on, you're rested and activities feel fresh.
   function nap(w) {
     w.naps = (w.naps || 0) + 1;
+    w.napTimes.push(Date.now());
     w.wokeAt = Date.now();
     w.activityLog = {};
     w.counters.naps = (w.counters.naps || 0) + 1;
@@ -530,7 +530,7 @@ function youHTML(w) {
     ${lifeBannerHTML(w)}
     <section class="life-card">
       <div class="life-me">${avatarHTML(u, 56)}<div><div>${nameHTML(u)}</div><span class="muted">@${esc(u.handle)} · ${fmtCount(u.followers || 0)} followers</span></div>
-        <span class="grow"></span><span class="life-day" title="${esc(worldDate(w))}">Day ${worldDay(w)}</span></div>
+        <span class="grow"></span><span class="life-day">Day ${worldDay(w)} · ${esc(dateOnly(Date.now()))}</span></div>
       <div class="fame">${fame}</div>
       ${statBarsHTML(w)}
     </section>

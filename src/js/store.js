@@ -67,6 +67,7 @@ function newWorld(fields = {}) {
     interaction: defaultInteraction(),
     squawks: [], notifications: [], createdAt: Date.now(), lastOpened: 0,
     npcEnabled: false, npcCount: 8, npcs: [], playAs: null, selfUser: null, askPlayAs: true,
+    startDate: '', dayShift: 0, // the world's calendar (see worldTime)
     relationships: {}, autoDm: {}, dms: {}, events: [], aiSinceUser: 0, bonds: {}, log: [], banner: null, icon: null, stories: [],
     ...newLife(),
     ...fields,
@@ -137,7 +138,7 @@ function newLife() {
     fame: { verified: false, cancelled: false, cancelledAt: 0, negStreak: 0, posStreak: 0 },
     pendingCard: null, news: [], lastNewsAt: 0, activityLog: {},
     dmLog: true, // user DMs carry `logged` once a reaction covered them
-    naps: 0, wokeAt: 0, // each nap skips the world one day ahead (see worldDay)
+    naps: 0, napTimes: [], wokeAt: 0, // each nap skips the world one day ahead (see worldTime)
   };
 }
 
@@ -165,6 +166,9 @@ function migrate(d) {
     w.bonds ??= {};
     w.log ??= [];
     w.stories ??= [];
+    w.startDate ??= '';
+    w.dayShift ??= 0;
+    w.napTimes ??= Array(w.naps || 0).fill(0); // naps from before 1.10 count as long ago
     // DMs from before DM reactions existed count as already logged.
     if (!w.dmLog) for (const t of Object.values(w.dms)) for (const m of t) if (m.from === 'user') m.logged = true;
     // Before 1.9 a thread was keyed by the character, and from: 'user' meant whoever you played
@@ -308,6 +312,28 @@ const Undo = {
     return e;
   },
 };
+
+// ---------- the world's calendar ----------
+// A world can start on any date (startDate, 'YYYY-MM-DD'). Its clock runs on from there with
+// real time, plus a day for every nap. worldTime() maps a real timestamp to the world's clock.
+
+const DAY_MS = 86_400_000;
+const startOfDay = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+
+function worldTime(w, ts = Date.now()) {
+  const naps = (w.napTimes || []).filter((t) => t <= ts).length;
+  return ts + ((w.dayShift || 0) + naps) * DAY_MS;
+}
+const worldDate = (w) => new Date(worldTime(w)).toDateString();
+const worldDay = (w) => (w.naps || 0) + 1;
+
+// The dayShift that makes today `date` in this world (0 for no date: the real calendar).
+function dayShiftFor(w, date) {
+  if (!date) return 0;
+  const target = new Date(date + 'T00:00').getTime();
+  if (Number.isNaN(target)) return 0;
+  return Math.round((target - startOfDay(Date.now())) / DAY_MS) - (w.napTimes || []).length;
+}
 
 const budgetLeft = (w) => !w.interaction.maxAiSquawks || w.aiSinceUser < w.interaction.maxAiSquawks;
 

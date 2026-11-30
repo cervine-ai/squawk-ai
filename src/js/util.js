@@ -28,14 +28,20 @@ function fmtCount(n) {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+// Dates are shown on the open world's calendar (its start date and naps; see worldTime).
+function shownTime(ts) {
+  const w = typeof S !== 'undefined' && S.route?.screen === 'world' && getWorld(S.route.worldId);
+  return w ? worldTime(w, ts) : ts;
+}
+
 function timeAgo(ts) {
   const s = Math.floor((Date.now() - ts) / 1000);
   if (s < 5) return 'now';
   if (s < 60) return s + 's';
   if (s < 3600) return Math.floor(s / 60) + 'm';
   if (s < 86400) return Math.floor(s / 3600) + 'h';
-  const d = new Date(ts);
-  const sameYear = d.getFullYear() === new Date().getFullYear();
+  const d = new Date(shownTime(ts));
+  const sameYear = d.getFullYear() === new Date(shownTime(Date.now())).getFullYear();
   return `${MONTHS[d.getMonth()]} ${d.getDate()}${sameYear ? '' : ', ' + d.getFullYear()}`;
 }
 
@@ -45,13 +51,18 @@ function agoWords(ts) {
 }
 
 function fullDate(ts) {
-  const d = new Date(ts);
+  const d = new Date(shownTime(ts));
   const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   return `${time} · ${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
+function dateOnly(ts) {
+  const d = new Date(shownTime(ts));
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+}
+
 function joinedDate(ts) {
-  const d = new Date(ts);
+  const d = new Date(shownTime(ts));
   return `Joined ${d.toLocaleString([], { month: 'long' })} ${d.getFullYear()}`;
 }
 

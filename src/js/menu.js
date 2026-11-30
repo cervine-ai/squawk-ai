@@ -216,6 +216,7 @@ function worldEditHTML() {
       <h2>World</h2>
       ${field('Name', 'name', { placeholder: 'e.g. Neo-Tokyo 2099', max: 60 })}
       ${field('Description', 'description', { type: 'textarea', rows: 4, placeholder: 'What is this world? Setting, era, what is going on…' })}
+      ${field('Start date', 'startDate', { type: 'date', hint: "The world's calendar starts on this day: dates on squawks, DMs and the Squawk Times follow it, and naps move it on. It doesn't change the story unless you mention it in the description. Leave empty for today." })}
       ${field('World rules', 'rules', { type: 'textarea', rows: 4, placeholder: 'Rules every character must follow. One per line.\ne.g. Magic is real but illegal.\nNobody knows the user is a time traveller.', hint: 'Sent to the AI with every squawk.' })}
       <div class="gen-wrap">
         <button class="btn ghost sm gen-btn" data-act="gen-world">${I.sparkle}<span>Generate with AI</span></button>
@@ -341,6 +342,8 @@ ACTIONS['save-world'] = () => {
   d.npcCount = clamp(parseInt(d.npcCount, 10) || 0, 0, 40);
 
   let w = getWorld(d.id);
+  d.startDate = /^\d{4}-\d{2}-\d{2}$/.test(d.startDate || '') ? d.startDate : '';
+  if (!w || d.startDate !== (w.startDate || '')) d.dayShift = dayShiftFor(w || d, d.startDate); // today becomes that date
   if (w) {
     // Keep things that change outside this editor (timeline, DMs, events, profile settings).
     const { squawks, notifications, lastOpened, dms, events, relationships, autoDm, aiSinceUser, bonds, log } = w;

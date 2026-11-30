@@ -888,7 +888,7 @@ ${ev.premise}
     const w = getWorld(worldId);
     if (!w || w.interaction.activity === 'off') return;
     for (const c of shuffle(worldActors(w)).slice(0, randInt(2, 4))) {
-      enqueue(() => genPost(worldId, c.id, `It's a new morning in ${w.name} (${worldDate(w)}). You might squawk about how your night went, your plans for today, or something left over from yesterday.`));
+      enqueue(() => genPost(worldId, c.id, `It's a new morning in ${w.name}${w.startDate ? '' : ` (${worldDate(w)})`}. You might squawk about how your night went, your plans for today, or something left over from yesterday.`));
     }
   }
 

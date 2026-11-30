@@ -194,11 +194,11 @@ const Engine = (() => {
   }
 
   function dmMessages(w, c, { initiate = false } = {}) {
-    const thread = dmThread(w, c.id).slice(-30);
+    const thread = dmPeek(w, c.id).slice(-30);
     const activity = userActivity(w, 5);
     const msgs = [{ role: 'system', content: systemPrompt(w, c, 'dm') }];
     msgs.push({ role: 'user', content: `${activity ? `For context, @${w.user.handle}'s recent public squawks:\n${activity}\n\n` : ''}(The private chat starts below.)` });
-    for (const m of thread) msgs.push({ role: m.from === 'user' ? 'user' : 'assistant', content: m.text });
+    for (const m of thread) msgs.push({ role: fromMe(w, m) ? 'user' : 'assistant', content: m.text });
     if (initiate) {
       msgs.push({ role: 'user', content: `(System note: @${w.user.handle} hasn't written yet. Send them a new private message — about something on your mind, something they squawked, or your relationship. Write only the message.)` });
     }
@@ -372,8 +372,8 @@ const Engine = (() => {
 
   // Don't let a character send more than two messages in a row without an answer.
   function spamming(w, charId) {
-    const t = w.dms[charId] || [];
-    return t.length >= 2 && t.slice(-2).every((m) => m.from !== 'user');
+    const t = dmPeek(w, charId);
+    return t.length >= 2 && t.slice(-2).every((m) => !fromMe(w, m));
   }
 
   async function sendDm(worldId, charId, { initiate = false } = {}) {
@@ -383,7 +383,7 @@ const Engine = (() => {
     await withTyping(worldId, 'dm:' + charId, async () => {
       const text = await ask(dmMessages(w, c, { initiate }), c, 'dm');
       if (!getWorld(worldId)) return;
-      dmThread(w, charId).push({ id: uid(), from: charId, text, createdAt: Date.now(), read: false });
+      dmThread(w, charId).push({ id: uid(), from: charId, text, createdAt: Date.now(), read: false, logged: true }); // only your own messages get reactions
       if (initiate) countAi(w);
       Store.save();
       emit('dm', { worldId, charId, fromChar: true });
@@ -394,7 +394,7 @@ const Engine = (() => {
   const replyToDm = (worldId, charId) => enqueue(async () => {
     await sendDm(worldId, charId);
     const w = getWorld(worldId);
-    const fresh = (w?.dms[charId] || []).filter((m) => m.from === 'user' && !m.logged);
+    const fresh = w ? dmPeek(w, charId).filter((m) => fromMe(w, m) && !m.logged) : [];
     if (!fresh.length) return; // an earlier reply already covered these messages
     for (const m of fresh) m.logged = true;
     await react(worldId, { kind: 'dm', text: fresh.map((m) => m.text).join('\n'), charIds: [charId] });
@@ -435,7 +435,7 @@ const Engine = (() => {
   function eventMessages(w, ev, c, mode) {
     const u = w.user;
     const activity = userActivity(w, 10);
-    const dms = (w.dms[c.id] || []).slice(ev.quest ? -16 : -8).map((m) => `- ${m.from === 'user' ? u.name : c.name}: ${m.text}`).join('\n');
+    const dms = dmPeek(w, c.id).slice(ev.quest ? -16 : -8).map((m) => `- ${fromMe(w, m) ? u.name : c.name}: ${m.text}`).join('\n');
     const mem = memories(w, c);
     const opening = [
       activity ? `Recent things @${u.handle} did on Squawk (newest first):\n${activity}` : `@${u.handle} hasn't squawked much yet.`,
@@ -488,7 +488,7 @@ ${ev.premise}
   function eventPartner(w) {
     const chars = worldChars(w).filter((c) => !Life.blocked(w, c.id));
     if (!chars.length) return null;
-    const weight = (c) => 1 + (relationshipOf(w, c.id) ? 2 : 0) + (w.dms[c.id]?.length ? 2 : 0) +
+    const weight = (c) => 1 + (relationshipOf(w, c.id) ? 2 : 0) + (dmPeek(w, c.id).length ? 2 : 0) +
       w.squawks.filter((s) => s.authorId === c.id && s.parentId && findSq(w, s.parentId)?.authorId === 'user').length;
     const total = chars.reduce((n, c) => n + weight(c), 0);
     let r = Math.random() * total;
@@ -677,7 +677,7 @@ ${ev.premise}
       what = `@${u.handle} just spent time in person with ${chars[0].name}. What happened: ${trigger.text}`;
     } else if (trigger.kind === 'dm') {
       const c = chars[0];
-      const chat = (w.dms[c.id] || []).slice(-8).map((m) => `- ${m.from === 'user' ? u.name : c.name}: ${m.text}`).join('\n');
+      const chat = dmPeek(w, c.id).slice(-8).map((m) => `- ${fromMe(w, m) ? u.name : c.name}: ${m.text}`).join('\n');
       what = `@${u.handle} just sent ${c.name} a private message (a DM only ${c.name} can see). The end of their chat, newest last:\n${chat}\n\nReact to what @${u.handle} wrote most recently.`;
     } else {
       const sq = findSq(w, trigger.squawkId);
@@ -739,7 +739,7 @@ ${ev.premise}
       : Math.round(sum * 1.2 + randInt(0, 4) + Math.sqrt(f) * rand(0, 0.6));
     followers = Math.round(followers * (followers >= 0 ? d.gain : d.hit));
     w.user.followers = Math.max(0, f + followers);
-    w.log.push({ id: uid(), createdAt: Date.now(), kind: trigger.kind, text: trigger.text, squawkId: trigger.squawkId || null, eventId: trigger.eventId || null, dmId: trigger.kind === 'dm' ? chars[0].id : null, entries, followers, read: false });
+    w.log.push({ id: uid(), createdAt: Date.now(), kind: trigger.kind, text: trigger.text, squawkId: trigger.squawkId || null, eventId: trigger.eventId || null, dmId: trigger.kind === 'dm' ? chars[0].id : null, as: w.playAs || null, entries, followers, read: false });
     if (w.log.length > 300) w.log.splice(0, w.log.length - 300);
     Life.afterReaction(w, entries, trigger, /^\W*ACHIEVEMENT\W*:\s*(.+)$/im.exec(out)?.[1]);
     Store.save();

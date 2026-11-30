@@ -167,6 +167,18 @@ function migrate(d) {
     w.stories ??= [];
     // DMs from before DM reactions existed count as already logged.
     if (!w.dmLog) for (const t of Object.values(w.dms)) for (const m of t) if (m.from === 'user') m.logged = true;
+    // Before 1.9 a thread was keyed by the character, and from: 'user' meant whoever you played
+    // at the time. Re-key it as a conversation between your current identity and that character.
+    for (const k of Object.keys(w.dms)) {
+      if (k.includes('|')) continue;
+      const me = w.playAs && w.playAs !== k ? w.playAs : 'self';
+      const t = w.dms[k];
+      delete w.dms[k];
+      for (const m of t) if (m.from === 'user') m.from = me; else m.logged = true; // AI-written: never react to it
+      const into = (w.dms[dmKey(me, k)] ||= []);
+      into.push(...t);
+      into.sort((a, b) => a.createdAt - b.createdAt);
+    }
     w.user.followers ??= 0;
     w.banner ??= null;
     w.icon ??= null;
@@ -301,8 +313,15 @@ const budgetLeft = (w) => !w.interaction.maxAiSquawks || w.aiSinceUser < w.inter
 
 function relationshipOf(w, charId) { return w.relationships[charId] || null; }
 
-function dmThread(w, charId) { return (w.dms[charId] ||= []); }
-const unreadDms = (w) => Object.values(w.dms).reduce((n, t) => n + t.filter((m) => m.from !== 'user' && !m.read).length, 0);
+// DMs are stored per pair of people ('self' = your own profile, or a character id), so a
+// conversation stays the same whoever you play as; each side sees it from their point of view.
+// m.from is the sender's id; read is whether the receiver has seen it.
+const meId = (w) => w.playAs || 'self';
+const dmKey = (a, b) => [a, b].sort().join('|');
+const fromMe = (w, m) => m.from === meId(w);
+function dmThread(w, charId) { return (w.dms[dmKey(meId(w), charId)] ||= []); }
+const dmPeek = (w, charId) => w.dms[dmKey(meId(w), charId)] || [];
+const unreadDms = (w) => worldChars(w).reduce((n, c) => n + dmPeek(w, c.id).filter((m) => !fromMe(w, m) && !m.read).length, 0);
 
 // ---------- NPC avatar pool ----------
 

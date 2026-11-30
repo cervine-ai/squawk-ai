@@ -128,17 +128,17 @@ ACTIONS['open-dm'] = (el) => nav({ view: 'messages', dmId: el.dataset.id });
 function dmListHTML(w) {
   const chars = worldChars(w);
   if (!chars.length) return `<div class="empty-state"><h3>No one to message</h3><p>Add characters to this world first.</p></div>`;
-  const last = (c) => (w.dms[c.id] || []).at(-1);
+  const last = (c) => dmPeek(w, c.id).at(-1);
   const sorted = [...chars].sort((a, b) => (last(b)?.createdAt || 0) - (last(a)?.createdAt || 0));
   return sorted.map((c) => {
     const m = last(c);
-    const unread = (w.dms[c.id] || []).filter((x) => x.from !== 'user' && !x.read).length;
+    const unread = dmPeek(w, c.id).filter((x) => !fromMe(w, x) && !x.read).length;
     return `
     <div class="dm-row ${unread ? 'unread' : ''}" data-act="open-dm" data-id="${c.id}">
       ${avatarHTML(c, 48)}
       <div class="dm-row-txt">
         <div class="dm-row-top">${nameHTML(c)}<span class="handle">@${esc(c.handle)}</span>${m ? `<span class="sep">·</span><span class="time">${timeAgo(m.createdAt)}</span>` : ''}</div>
-        <p>${m ? `${m.from === 'user' ? 'You: ' : ''}${esc(m.text)}` : `<span class="muted">Start a conversation${w.autoDm[c.id] ? ' · can message you first' : ''}</span>`}</p>
+        <p>${m ? `${fromMe(w, m) ? 'You: ' : ''}${esc(m.text)}` : `<span class="muted">Start a conversation${w.autoDm[c.id] ? ' · can message you first' : ''}</span>`}</p>
       </div>
       ${unread ? '<span class="dot-unread"></span>' : ''}
     </div>`;
@@ -175,16 +175,16 @@ function refreshDmChat(w, charId) {
   const c = getChar(charId);
   if (!log || !c) return;
   const nearBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 120;
-  const thread = w.dms[charId] || [];
+  const thread = dmPeek(w, charId);
   let changed = false;
-  for (const m of thread) if (m.from !== 'user' && !m.read) { m.read = true; changed = true; }
+  for (const m of thread) if (!fromMe(w, m) && !m.read) { m.read = true; changed = true; }
   if (changed) Store.save();
   // Quests with this character sit in the chat at the moment they started.
   const quests = w.events.filter((e) => e.quest && e.charId === charId);
   let q = 0;
   const questsUntil = (t) => { let out = ''; while (q < quests.length && quests[q].createdAt <= t) out += questCardHTML(quests[q++]); return out; };
   log.innerHTML = thread.map((m, i) => {
-    const mine = m.from === 'user';
+    const mine = fromMe(w, m);
     const next = thread[i + 1];
     const lastOfGroup = !next || next.from !== m.from || next.createdAt - m.createdAt > 5 * 60e3;
     return `${questsUntil(m.createdAt)}<div class="bubble-row ${mine ? 'mine' : ''}"><div class="bubble">${esc(m.text)}</div></div>${lastOfGroup ? `<div class="bubble-time ${mine ? 'mine' : ''}">${esc(fullDate(m.createdAt))}</div>` : ''}`;
@@ -210,7 +210,7 @@ function sendDm() {
   const charId = S.route.dmId;
   if (Life.blocked(w, charId)) return toast(`${getChar(charId)?.name || 'They'} blocked you.`, 'error');
   Undo.mark(w, 'your message', () => { S.dmDraft = { charId, text }; });
-  dmThread(w, charId).push({ id: uid(), from: 'user', text, createdAt: Date.now(), read: true });
+  dmThread(w, charId).push({ id: uid(), from: meId(w), text, createdAt: Date.now(), read: true });
   userActed(w);
   Store.save();
   input.value = '';

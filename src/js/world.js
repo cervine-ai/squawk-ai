@@ -713,7 +713,7 @@ function logHTML(w) {
     }).join('');
     return `
     <section class="log-entry ${l.read ? '' : 'unread'}">
-      <div class="log-head">${icon}<b>${esc(label)}</b><span class="muted">· ${timeAgo(l.createdAt)}</span>${l.followers ? `<span class="delta ${l.followers > 0 ? 'pos' : 'neg'}">${l.followers > 0 ? '+' : ''}${l.followers} followers</span>` : ''}${statChips}</div>
+      <div class="log-head">${icon}<b>${esc(label)}</b>${l.as && (getChar(l.as) || null) ? `<span class="muted">as ${esc(getChar(l.as).name)}</span>` : ''}<span class="muted">· ${timeAgo(l.createdAt)}</span>${l.followers ? `<span class="delta ${l.followers > 0 ? 'pos' : 'neg'}">${l.followers > 0 ? '+' : ''}${l.followers} followers</span>` : ''}${statChips}</div>
       ${l.text ? `<p class="log-trigger" ${link}>${quoted ? `"${esc(l.text.slice(0, 220))}"` : esc(l.text.slice(0, 400))}</p>` : ''}
       ${rows}
     </section>`;

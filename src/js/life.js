@@ -192,7 +192,7 @@ const Life = (() => {
       entries.push({ charId, delta: b.affinity - before, affinity: b.affinity, status, thought });
     }
     const followers = w.user.followers - f;
-    w.log.push({ id: uid(), createdAt: Date.now(), kind, label, text, squawkId: null, eventId, entries, followers, stats, read: false, quiet: true });
+    w.log.push({ id: uid(), createdAt: Date.now(), kind, label, text, squawkId: null, eventId, as: w.playAs || null, entries, followers, stats, read: false, quiet: true });
     if (w.log.length > 300) w.log.splice(0, w.log.length - 300);
     if (fx.achievement) unlockWorld(w, fx.achievement);
     check(w);

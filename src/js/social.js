@@ -265,7 +265,7 @@ function openEventSetup(charId) {
   const w = curWorld();
   if (!activeProvider()) return toast('Connect an AI first (Main menu → AI connections).', 'error');
   if (!worldChars(w).length) return toast('This world has no characters to meet.', 'error');
-  S.evSetup = { charId: charId || null, mode: 'ai', premise: '' };
+  S.evSetup = { charIds: charId ? [charId] : [], mode: 'ai', premise: '' }; // first picked leads the scene
   S.eventId = null;
   S.modalRedraw = drawEventSetup;
   drawEventSetup();
@@ -275,7 +275,7 @@ function drawEventSetup() {
   const w = curWorld();
   const st = S.evSetup;
   const open = w.events.filter((e) => !e.done && e.turns.length);
-  const chip = (id, label, inner) => `<button class="ev-who ${st.charId === id ? 'on' : ''}" data-act="ev-who" data-id="${id || ''}">${inner}<span>${esc(label)}</span></button>`;
+  const chip = (id, label, inner) => `<button class="ev-who ${id ? st.charIds.includes(id) ? 'on' : '' : st.charIds.length ? '' : 'on'}" data-act="ev-who" data-id="${id || ''}">${inner}<span>${esc(label)}</span></button>`;
   const html = `
     <div class="event-setup">
       <div class="event-head">
@@ -286,10 +286,11 @@ function drawEventSetup() {
       </div>
       <div class="ev-setup-body">
         ${open.length ? `<div class="ev-continue"><span class="muted">Unfinished</span>${open.map((e) => {
-          const c = getChar(e.charId) || author(w, e.charId);
-          return `<button class="ev-cont" data-act="view-event" data-id="${e.id}">${avatarHTML(c, 28)}<span>Continue with <b>${esc(c.name)}</b></span><span class="muted">${timeAgo(e.createdAt)}</span></button>`;
+          const cast = Engine.castOf(w, e);
+          const c = cast[0] || author(w, e.charId);
+          return `<button class="ev-cont" data-act="view-event" data-id="${e.id}">${avatarHTML(c, 28)}<span>Continue with <b>${esc(castNames(cast) || c.name)}</b></span><span class="muted">${timeAgo(e.createdAt)}</span></button>`;
         }).join('')}</div>` : ''}
-        <h3>Who with?</h3>
+        <h3>Who with? <small class="muted">Pick one or more</small></h3>
         <div class="ev-who-row">
           ${chip(null, 'Random', `<span class="ev-dice">?</span>`)}
           ${worldChars(w).map((c) => chip(c.id, c.name.split(' ')[0], avatarHTML(c, 48))).join('')}
@@ -312,7 +313,11 @@ function drawEventSetup() {
   $('#ev-premise')?.focus();
 }
 
-ACTIONS['ev-who'] = (el) => { S.evSetup.charId = el.dataset.id || null; drawEventSetup(); };
+ACTIONS['ev-who'] = (el) => {
+  const ids = S.evSetup.charIds, id = el.dataset.id;
+  S.evSetup.charIds = !id ? [] : ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
+  drawEventSetup();
+};
 ACTIONS['ev-mode'] = (el) => { S.evSetup.mode = el.dataset.mode; drawEventSetup(); };
 
 ACTIONS['ev-start'] = () => {
@@ -322,20 +327,27 @@ ACTIONS['ev-start'] = () => {
   if (st.mode === 'own' && !premise) return toast('Describe your scene first, or pick “Surprise me”.', 'error');
   userActed(w);
   Undo.mark(w, 'starting the event');
-  const ev = Engine.startEvent(w.id, st.charId, { premise });
+  const [lead = null, ...withIds] = st.charIds;
+  const ev = Engine.startEvent(w.id, lead, { premise, withIds });
   S.modalRedraw = null;
   S.eventId = ev.id;
   drawEvent();
 };
 
+const castNames = (cast) => cast.length < 2 ? cast[0]?.name || '' : `${cast.slice(0, -1).map((c) => c.name).join(', ')} & ${cast.at(-1).name}`;
+
 function eventHTML(w, ev) {
   const c = getChar(ev.charId) || author(w, ev.charId);
+  const cast = Engine.castOf(w, ev).length ? Engine.castOf(w, ev) : [c];
+  const who = castNames(cast);
+  const canAdd = worldChars(w).filter((x) => !Engine.inCast(ev, x.id) && !Life.blocked(w, x.id));
   const paras = (t) => t.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
   const failed = !ev.busy && !ev.turns.length;
   const ready = !ev.busy && !ev.done && !failed;
   const lastIdx = ev.turns.length - 1;
   const log = ev.turns.map((t, i) => {
     if (t.role === 'user') return `<div class="ev-you"><span>You</span>${paras(t.text)}</div>`;
+    if (t.role === 'join') { const j = getChar(t.id); return j ? `<div class="ev-join">${avatarHTML(j, 22)}<span><b>${esc(j.name)}</b> joined</span></div>` : ''; }
     const n = t.alts?.length || 1;
     if (i === lastIdx && ready && S.evEdit?.eventId === ev.id) {
       return `<div class="ev-narr ev-editing">
@@ -355,20 +367,22 @@ function eventHTML(w, ev) {
   return `
     <div class="event">
       <div class="event-head">
-        ${avatarHTML(c, 44)}
+        <span class="ev-cast">${cast.slice(0, 4).map((p) => avatarHTML(p, cast.length > 1 ? 34 : 44)).join('')}</span>
         ${ev.quest
-          ? `<div><span class="eyebrow">${ev.done ? `Quest · ${QUEST_OUTCOME[ev.outcome] || 'Over'}` : `Quest with ${esc(c.name)}`}</span><h2>${esc(ev.quest.title || 'Planning the quest…')}</h2></div>`
-          : `<div><span class="eyebrow">${ev.done ? 'Past event' : ev.premise ? 'Your scene' : 'Event'}</span><h2>With ${esc(c.name)}</h2></div>`}
+          ? `<div><span class="eyebrow">${ev.done ? `Quest · ${QUEST_OUTCOME[ev.outcome] || 'Over'}` : `Quest with ${esc(who)}`}</span><h2>${esc(ev.quest.title || 'Planning the quest…')}</h2></div>`
+          : `<div><span class="eyebrow">${ev.done ? 'Past event' : ev.premise ? 'Your scene' : 'Event'}</span><h2>With ${esc(who)}</h2></div>`}
         <span class="grow"></span>
+        ${!ev.done && !failed && canAdd.length ? `<button class="icon-btn" data-act="ev-add" title="Bring someone along" ${ev.busy ? 'disabled' : ''}>${I.plus}</button>` : ''}
         <button class="icon-btn" data-act="modal-close" title="Close (you can continue later)">${I.x}</button>
       </div>
+      ${S.evAdd === ev.id && !ev.done ? `<div class="ev-add-row"><span class="muted">Bring along:</span>${canAdd.map((x) => `<button class="ev-who" data-act="ev-add-who" data-id="${x.id}">${avatarHTML(x, 36)}<span>${esc(x.name.split(' ')[0])}</span></button>`).join('')}</div>` : ''}
       <div class="event-log" id="event-log">
         ${ev.premise ? `<div class="ev-premise"><b>Your setup:</b> ${esc(ev.premise)}</div>` : ''}
         ${ev.quest?.goal ? `<div class="ev-premise"><b>Goal:</b> ${esc(ev.quest.goal)}</div>` : ''}
         ${log}
         ${ev.busy ? `<div class="ev-busy"><span class="dots"><i></i><i></i><i></i></span>${ev.turns.length ? (ev.summary || ev.ended ? 'Wrapping up…' : 'The story continues…') : ev.quest ? 'Planning the quest from your chat…' : 'Setting the scene…'}</div>` : ''}
         ${failed ? `<div class="ev-fail">The event couldn't start. Check your AI connection. <button class="btn light sm" data-act="event-retry">Try again</button></div>` : ''}
-        ${ev.done ? `<div class="ev-summary">${I.bookmarkFill}<div><b>${ev.quest ? `${QUEST_OUTCOME[ev.outcome] || 'Over'}. ` : ''}${esc(c.name)} will remember:</b> ${esc(ev.summary)}</div></div>` : ''}
+        ${ev.done ? `<div class="ev-summary">${I.bookmarkFill}<div><b>${ev.quest ? `${QUEST_OUTCOME[ev.outcome] || 'Over'}. ` : ''}${esc(who)} will remember:</b> ${esc(ev.summary)}</div></div>` : ''}
       </div>
       ${ev.done ? '' : `
       <div class="event-foot">
@@ -396,6 +410,16 @@ function drawEvent() {
   if (log) log.scrollTop = log.scrollHeight;
   ($('#ev-edit-text') || $('#event-input:not([disabled])'))?.focus();
 }
+
+// Bring another character into an event or quest that's under way.
+ACTIONS['ev-add'] = () => { S.evAdd = S.evAdd === S.eventId ? null : S.eventId; drawEvent(); };
+ACTIONS['ev-add-who'] = (el) => {
+  const w = curWorld();
+  Undo.mark(w, `bringing ${getChar(el.dataset.id)?.name || 'someone'} along`);
+  Engine.addToEvent(w.id, S.eventId, el.dataset.id);
+  S.evAdd = null;
+  drawEvent();
+};
 
 ACTIONS['event-act'] = () => {
   const text = (S.eventDraft || '').trim();
@@ -467,13 +491,13 @@ ACTIONS['event-retry'] = () => {
   const w = curWorld();
   const old = w.events.find((e) => e.id === S.eventId);
   w.events = w.events.filter((e) => e !== old);
-  const ev = Engine.startEvent(w.id, old?.charId, { premise: old?.premise || '', quest: Boolean(old?.quest) });
+  const ev = Engine.startEvent(w.id, old?.charId, { premise: old?.premise || '', quest: Boolean(old?.quest), withIds: old?.withIds || [] });
   S.eventId = ev.id;
   drawEvent();
 };
 
 function eventsListHTML(w, charId) {
-  const evs = w.events.filter((e) => e.charId === charId).reverse();
+  const evs = w.events.filter((e) => Engine.inCast(e, charId)).reverse();
   if (!evs.length) return `<div class="empty-state"><h3>No events yet</h3><p>Press the ✦ button above to meet ${esc(getChar(charId)?.name || 'them')} away from Squawk.</p></div>`;
   return evs.map((e) => `
     <div class="ev-card" data-act="view-event" data-id="${e.id}">

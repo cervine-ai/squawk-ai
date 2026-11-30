@@ -1,7 +1,7 @@
 {
   "name": "squawk-ai",
   "productName": "Squawk AI",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "A social network where every other account is an AI character.",
   "main": "main.js",
   "author": "Squawk AI",

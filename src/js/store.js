@@ -166,6 +166,7 @@ function migrate(d) {
     w.bonds ??= {};
     w.log ??= [];
     w.stories ??= [];
+    w.charStats ??= {};
     w.startDate ??= '';
     w.dayShift ??= 0;
     w.napTimes ??= Array(w.naps || 0).fill(0); // naps from before 1.10 count as long ago
@@ -422,10 +423,40 @@ function playAsIdentity(c, followers) {
     persona: c.personality || '', verified: Boolean(c.verified), followers: followers ?? c.followers ?? 0 };
 }
 
+// ---------- stats per person ----------
+// w.stats belong to whoever you play right now ('self' or a character); everyone else's are kept
+// in w.charStats. A character you haven't played yet gets stats made up from who they are.
+
+function seedStats(c) {
+  const base = newLife().stats;
+  if (!c) return { ...base };
+  let h = 2166136261;
+  for (const ch of c.id + c.handle) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  const roll = (lo, span) => { h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; return lo + (h % (span + 1)); };
+  const fame = c.verified ? 45 : Math.min(40, Math.round(Math.log10((c.followers || 0) + 1) * 9));
+  return { happiness: roll(30, 50), health: roll(40, 50), smarts: roll(30, 55), looks: roll(30, 55), clout: clamp(roll(5, 25) + fame, 0, 100) };
+}
+
+function statsOf(w, id) {
+  if (id === 'user' || id === (w.playAs || 'self')) return w.stats;
+  w.charStats ||= {};
+  return (w.charStats[id] ||= seedStats(getChar(id)));
+}
+
+// Put away the stats of who you were and take out the stats of who you become.
+function swapStats(w, fromId, toId) {
+  if (!w.stats || (fromId || 'self') === (toId || 'self')) return;
+  w.charStats ||= {};
+  w.charStats[fromId || 'self'] = w.stats;
+  w.stats = w.charStats[toId || 'self'] || seedStats(toId ? getChar(toId) : null);
+  delete w.charStats[toId || 'self'];
+}
+
 function setPlayAs(w, charId) {
   charId = charId || null;
   if (charId && !getChar(charId)) charId = null;
   if (w.playAs === charId) return;
+  swapStats(w, w.playAs, charId);
   if (w.playAs) {
     const old = getChar(w.playAs);
     if (old) old.followers = w.user.followers; // followers earned while playing them stay with them

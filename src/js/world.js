@@ -417,7 +417,7 @@ function profileTopHTML(w, pid) {
     <div class="handle">@${esc(a.handle)}</div>
     ${isChar ? statusBarHTML(w, a) : ''}
     ${a.bio ? `<p class="profile-bio">${richText(a.bio)}</p>` : ''}
-    ${isUser ? profileLifeHTML(w) : ''}
+    ${isUser ? profileLifeHTML(w) : isChar ? charStatsHTML(w, a.id) : ''}
     <div class="profile-meta muted">${I.calendar}<span>${joinedDate(isUser ? w.createdAt : a.createdAt)}</span></div>
     <div class="profile-counts"><span><b>${fmtCount(following)}</b> Following</span><span><b>${fmtCount(followers)}</b> Followers</span></div>
     ${isChar ? relationshipRowHTML(w, a) : ''}

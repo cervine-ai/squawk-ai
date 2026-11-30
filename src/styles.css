@@ -1004,3 +1004,13 @@ textarea { resize: vertical; line-height: 1.4; }
 
 /* v1.10 world start date */
 input[type=date] { color-scheme: dark; color: var(--text); font: inherit; }
+
+/* v1.11 events with several characters, character stats */
+.ev-cast { display: flex; flex: none; }
+.ev-cast .avatar + .avatar { margin-left: -10px; box-shadow: 0 0 0 2px var(--bg); }
+.ev-add-row { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.ev-add-row > .muted { flex: none; font-size: 13px; }
+.ev-join { display: flex; align-items: center; gap: 8px; margin: 2px 0 14px; color: var(--muted); font-size: 13px; font-family: "Segoe UI", system-ui, sans-serif; }
+.event-setup h3 small { font-weight: 400; font-size: 13px; margin-left: 6px; }
+.char-stats { margin-top: 12px; cursor: default; }
+.char-stats > small { display: block; margin-bottom: 6px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; font-size: 11px; }

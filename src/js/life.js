@@ -159,7 +159,8 @@ const Life = (() => {
 
   // fx: { effects: {stat: -15..15}, followers, feeling }. Gains are scaled by difficulty and
   // traits, losses by difficulty. Logs the change and checks milestones.
-  function apply(w, fx = {}, { kind, label, text = '', charId = null, damp = false, status = '', thought = '', free = false, eventId = null } = {}) {
+  // people: [{ charId, feeling, status, thought }] for effects on several characters at once.
+  function apply(w, fx = {}, { kind, label, text = '', charId = null, damp = false, status = '', thought = '', free = false, eventId = null, people = null } = {}) {
     const d = difficultyOf(w);
     const stats = {};
     for (const { k } of STATS) {
@@ -179,16 +180,17 @@ const Life = (() => {
     }
     w.user.followers = Math.max(0, f + fl);
     const entries = [];
-    if (charId && getChar(charId)) {
-      const b = bondOf(w, charId);
-      let v = num(fx.feeling, -25, 25);
+    for (const p of people || (charId ? [{ charId, feeling: fx.feeling, status, thought }] : [])) {
+      if (!getChar(p.charId)) continue;
+      const b = bondOf(w, p.charId);
+      let v = num(p.feeling, -25, 25);
       v = Math.round(v > 0 ? v * d.gain * mult(w, 'feeling') : v * d.hit * mult(w, 'feelingHit'));
       const before = b.affinity;
       b.affinity = clamp(before + v, -100, 100);
-      if (status) b.status = status;
-      if (thought) b.thought = thought;
+      if (p.status) b.status = p.status;
+      if (p.thought) b.thought = p.thought;
       b.updatedAt = Date.now();
-      entries.push({ charId, delta: b.affinity - before, affinity: b.affinity, status, thought });
+      entries.push({ charId: p.charId, delta: b.affinity - before, affinity: b.affinity, status: p.status || '', thought: p.thought || '' });
     }
     const followers = w.user.followers - f;
     w.log.push({ id: uid(), createdAt: Date.now(), kind, label, text, squawkId: null, eventId, as: w.playAs || null, entries, followers, stats, read: false, quiet: true });
@@ -489,9 +491,9 @@ function fxHTML(w, res, extra = []) {
   return chips.length ? `<div class="fx-row">${chips.join('')}</div>` : '<p class="muted">Nothing much changed.</p>';
 }
 
-function statBarsHTML(w, compact = false) {
+function statBarsHTML(w, compact = false, stats = w.stats) {
   return `<div class="stats ${compact ? 'compact' : ''}">${STATS.map((x) => {
-    const v = Math.round(w.stats[x.k]);
+    const v = Math.round(stats[x.k] ?? 0);
     return `<div class="stat"><span class="stat-l">${x.label}</span><div class="stat-track"><i style="width:${v}%;background:${x.color}"></i></div><b>${v}%</b></div>`;
   }).join('')}</div>`;
 }
@@ -503,6 +505,11 @@ function traitChipsHTML(w) {
 // Shown on your own profile.
 function profileLifeHTML(w) {
   return `<div class="profile-life" data-act="nav" data-view="life">${traitChipsHTML(w)}${statBarsHTML(w, true)}</div>`;
+}
+
+// Shown on a character's profile: their own stats (they become yours while you play them).
+function charStatsHTML(w, id) {
+  return `<div class="profile-life char-stats"><small class="muted">Stats</small>${statBarsHTML(w, true, statsOf(w, id))}</div>`;
 }
 
 // Shown at the top of Home when a choice card is waiting.

@@ -5,7 +5,7 @@ const STORY_TTL = 24 * 3600e3;
 const STORY_SECONDS = 7;
 
 function liveStories(w) {
-  return w.stories.filter((s) => Date.now() - s.createdAt < STORY_TTL && getActor(w, s.authorId));
+  return w.stories.filter((s) => Date.now() - s.createdAt < STORY_TTL && (s.authorId === 'user' || getActor(w, s.authorId)));
 }
 
 // Authors with live stories: unseen first, then newest.

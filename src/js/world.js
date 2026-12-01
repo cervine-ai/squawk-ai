@@ -395,7 +395,7 @@ function profileTopHTML(w, pid) {
   const a = author(w, pid);
   if (a.missing) return `<div class="empty-state"><h3>This account doesn't exist</h3></div>`;
   const isUser = pid === 'user';
-  const isChar = !isUser && !a.npc;
+  const isChar = !isUser && !a.npc && pid !== 'self'; // 'self': your own profile while you play someone else
   const chars = worldChars(w);
   const following = isUser ? chars.length : a.following;
   const followers = isUser ? w.user.followers || 0 : a.followers;
@@ -411,7 +411,7 @@ function profileTopHTML(w, pid) {
           ? `<button class="icon-btn outline-ic" data-act="event-with" data-id="${a.id}" title="Start an event with ${esc(a.name)}">${I.sparkle}</button>
              <button class="icon-btn outline-ic" data-act="open-dm" data-id="${a.id}" title="Message">${I.mail}</button>
              <button class="btn outline" data-act="edit-char" data-id="${a.id}">Edit character</button>`
-          : `<span class="pill">NPC</span>`}</div>
+          : pid === 'self' ? `<span class="pill">Your own profile</span>` : `<span class="pill">NPC</span>`}</div>
     </div>
     <div class="profile-name">${nameHTML(a)}</div>
     <div class="handle">@${esc(a.handle)}</div>

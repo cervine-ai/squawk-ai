@@ -348,11 +348,11 @@ ACTIONS['save-world'] = () => {
     // Keep things that change outside this editor (timeline, DMs, events, profile settings).
     const { squawks, notifications, lastOpened, dms, events, relationships, autoDm, aiSinceUser, bonds, log } = w;
     const { stats, achievements, worldAchievements, counters, blocked, fame, pendingCard, news, lastNewsAt, activityLog } = w;
-    const { charStats } = w, wasPlaying = w.playAs;
+    const { charStats, notificationsBy } = w, wasPlaying = w.playAs;
     Undo.clear(w); // undo would also roll back these settings
     Object.assign(w, d, { squawks, notifications, lastOpened, dms, events, relationships, autoDm, aiSinceUser, bonds, log },
-      { stats, achievements, worldAchievements, counters, blocked, fame, pendingCard, news, lastNewsAt, activityLog, charStats });
-    swapStats(w, wasPlaying, w.playAs); // the editor's play-as change, applied to the real stats
+      { stats, achievements, worldAchievements, counters, blocked, fame, pendingCard, news, lastNewsAt, activityLog, charStats, notificationsBy });
+    switchIdentity(w, wasPlaying, w.playAs); // the editor's play-as change, applied to the real world
     if (d.traits?.length) w.traitsAsked = true;
   } else {
     w = { ...d, squawks: [], notifications: [], dms: {}, events: [], log: [], bonds: {} };

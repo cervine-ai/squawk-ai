@@ -68,6 +68,7 @@ function newWorld(fields = {}) {
     squawks: [], notifications: [], createdAt: Date.now(), lastOpened: 0,
     npcEnabled: false, npcCount: 8, npcs: [], playAs: null, selfUser: null, askPlayAs: true,
     startDate: '', dayShift: 0, // the world's calendar (see worldTime)
+    meLabels: true, notificationsBy: {}, // 'user' = whoever you play (see relabelMe)
     relationships: {}, autoDm: {}, dms: {}, events: [], aiSinceUser: 0, bonds: {}, log: [], banner: null, icon: null, stories: [],
     ...newLife(),
     ...fields,
@@ -167,6 +168,21 @@ function migrate(d) {
     w.log ??= [];
     w.stories ??= [];
     w.charStats ??= {};
+    w.notificationsBy ??= {};
+    // Before 1.12 the character you were playing kept their own id on what they'd posted.
+    if (!w.meLabels) {
+      if (w.playAs) {
+        for (const s of w.squawks || []) {
+          if (s.authorId === w.playAs) s.authorId = 'user';
+          if (s.likedBy?.includes(w.playAs)) { s.liked = true; s.likedBy = s.likedBy.filter((x) => x !== w.playAs); }
+        }
+        for (const st of w.stories || []) {
+          if (st.authorId === w.playAs) st.authorId = 'user';
+          for (const c of st.comments || []) if (c.authorId === w.playAs) c.authorId = 'user';
+        }
+      }
+      w.meLabels = true;
+    }
     w.startDate ??= '';
     w.dayShift ??= 0;
     w.napTimes ??= Array(w.naps || 0).fill(0); // naps from before 1.10 count as long ago
@@ -224,9 +240,11 @@ function ancestors(w, sq) {
   return chain;
 }
 
-// Display info for the author of a squawk ('user' or a character id).
+// Display info for the author of a squawk: 'user' (whoever you play now), 'self' (your own
+// profile, while you play a character) or a character / NPC id.
 function author(w, id) {
   if (id === 'user') return { id: 'user', isUser: true, ...w.user, verified: Boolean((w.playAs && w.user.verified) || w.fame?.verified) };
+  if (id === 'self') return { id: 'self', name: 'You', handle: 'you', color: '#4c7dff', ...(w.selfUser || {}), verified: false };
   const c = getActor(w, id);
   if (c) return c;
   return { id, missing: true, name: 'Deleted account', handle: 'deleted', color: '#333639', verified: false };
@@ -235,6 +253,7 @@ function author(w, id) {
 function findByHandle(w, handle) {
   const h = String(handle).toLowerCase();
   if (w.user.handle.toLowerCase() === h) return 'user';
+  if (w.playAs && w.selfUser?.handle?.toLowerCase() === h) return 'self';
   return worldActors(w).find((c) => c.handle.toLowerCase() === h)?.id || null;
 }
 
@@ -452,11 +471,44 @@ function swapStats(w, fromId, toId) {
   delete w.charStats[toId || 'self'];
 }
 
+// In squawks, stories and likes, 'user' always means whoever you play right now. On a switch,
+// what the old you made goes back under their own id ('self' for your own profile) and what
+// the new character made becomes yours, so you keep seeing a character's squawks as theirs.
+function relabelMe(w, fromId, toId) {
+  const from = fromId || 'self', to = toId || 'self';
+  const swap = (id) => (id === 'user' ? from : id === to ? 'user' : id);
+  for (const s of w.squawks || []) {
+    s.authorId = swap(s.authorId);
+    const likedBy = (s.likedBy || []).filter((x) => x !== to);
+    if (s.liked) likedBy.push(from); // your like is a flag; everyone else's are listed
+    s.liked = (s.likedBy || []).includes(to);
+    s.likedBy = likedBy;
+  }
+  for (const st of w.stories || []) {
+    st.authorId = swap(st.authorId);
+    for (const c of st.comments || []) c.authorId = swap(c.authorId);
+  }
+  // Notifications are about your squawks, so each person keeps their own.
+  if (w.notifications) {
+    w.notificationsBy ||= {};
+    w.notificationsBy[from] = w.notifications;
+    w.notifications = w.notificationsBy[to] || [];
+    delete w.notificationsBy[to];
+  }
+}
+
+// Everything that belongs to "you" moves to the new you.
+function switchIdentity(w, fromId, toId) {
+  if ((fromId || 'self') === (toId || 'self')) return;
+  swapStats(w, fromId, toId);
+  relabelMe(w, fromId, toId);
+}
+
 function setPlayAs(w, charId) {
   charId = charId || null;
   if (charId && !getChar(charId)) charId = null;
   if (w.playAs === charId) return;
-  swapStats(w, w.playAs, charId);
+  switchIdentity(w, w.playAs, charId);
   if (w.playAs) {
     const old = getChar(w.playAs);
     if (old) old.followers = w.user.followers; // followers earned while playing them stay with them

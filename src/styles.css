@@ -165,6 +165,7 @@ textarea { resize: vertical; line-height: 1.4; }
 .editor { max-width: 760px; margin: 0 auto; min-height: 100vh; background: var(--panel); border-left: 1px solid var(--line); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
 .editor-head { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 20px; padding: 8px 16px; background: color-mix(in srgb, var(--panel) 85%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
 .editor-head h1 { font-size: 20px; margin: 0; }
+.editor-head .head-end { margin-left: auto; display: flex; gap: 8px; }
 .editor-body { flex: 1; padding: 8px 0 24px; }
 .card-sec { padding: 20px 24px 8px; border-bottom: 1px solid var(--line); }
 .card-sec h2 { font-size: 18px; margin: 0 0 16px; }

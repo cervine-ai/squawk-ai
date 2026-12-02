@@ -147,12 +147,13 @@ function avatarPicker(path, who) {
     </div>`;
 }
 
-function editorShell(title, body, footer) {
+function editorShell(title, body, footer, headEnd = '') {
   return `
   <div class="editor">
     <header class="editor-head">
       <button class="icon-btn" data-act="editor-cancel" title="Back">${I.back}</button>
       <h1>${title}</h1>
+      ${headEnd ? `<div class="head-end">${headEnd}</div>` : ''}
     </header>
     <div class="editor-body">${body}</div>
     <footer class="editor-foot">${footer}</footer>
@@ -400,8 +401,58 @@ ACTIONS['edit-char'] = (el) => {
   go({ screen: 'charEdit', back: S.route.screen === 'world' ? S.route : { screen: 'menu', tab: 'characters' } });
 };
 
+// Undo in the character editor: every change to the draft, typed or from a button, can be taken
+// back one step at a time. `last` is the draft as of the latest step; a run of typing in one box
+// is one step, and a new box or a pause starts the next.
+const CharUndo = {
+  draft: null, stack: [], last: '', typing: null, typedAt: 0,
+  sync() { // a new draft starts a new history
+    if (this.draft === S.draft) return;
+    Object.assign(this, { draft: S.draft, stack: [], last: JSON.stringify(S.draft), typing: null });
+  },
+  step() { // records the change since the latest step, if any
+    this.sync();
+    const cur = JSON.stringify(S.draft);
+    if (cur === this.last) return;
+    this.stack.push(this.last);
+    if (this.stack.length > 100) this.stack.shift();
+    this.last = cur;
+  },
+  typed(path) { // just before a keystroke lands in a box
+    if (path !== this.typing || Date.now() - this.typedAt > 1500) this.step();
+    this.typing = path;
+    this.typedAt = Date.now();
+  },
+  undo() {
+    this.step();
+    this.typing = null;
+    const prev = this.stack.pop();
+    if (prev === undefined) return false;
+    const d = S.draft; // the same object, so a generation still running sees the editor as open
+    for (const k of Object.keys(d)) delete d[k];
+    Object.assign(d, JSON.parse(prev));
+    this.last = prev;
+    return true;
+  },
+};
+
+// A button ends a run of typing: what was typed and what the button does are separate steps.
+// (Capture phase, so this runs before the button's own action.)
+document.addEventListener('click', (e) => {
+  if (S.route?.screen === 'charEdit' && e.target.closest('[data-act]')) CharUndo.step();
+}, true);
+
+ACTIONS['char-undo'] = () => {
+  if (!CharUndo.undo()) return;
+  S.genUndo = null; // its saved boxes may no longer be what's on screen
+  const y = window.scrollY;
+  render();
+  window.scrollTo(0, y);
+};
+
 function charEditHTML() {
   const d = S.draft;
+  CharUndo.step(); // whatever a button just changed is one step
   const used = Store.data.worlds.filter((w) => w.characterIds.includes(d.id)).map((w) => w.name);
   const body = `
     <section class="card-sec">
@@ -434,7 +485,8 @@ function charEditHTML() {
     <span class="grow"></span>
     <button class="btn ghost" data-act="editor-cancel">Cancel</button>
     <button class="btn primary" data-act="save-char">${S.route.isNew ? 'Create character' : 'Save'}</button>`;
-  return editorShell(S.route.isNew ? 'New character' : 'Edit character', body, footer);
+  const undo = `<button class="btn ghost sm" data-act="char-undo" title="Undo your last change" ${CharUndo.stack.length ? '' : 'disabled'}>${I.undo}<span>Undo</span></button>`;
+  return editorShell(S.route.isNew ? 'New character' : 'Edit character', body, footer, undo);
 }
 
 ACTIONS['save-char'] = () => {

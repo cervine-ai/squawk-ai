@@ -141,6 +141,11 @@ document.addEventListener('input', (e) => {
   S.lastInteraction = Date.now();
   if (t.dataset.bind && S.draft) {
     const v = t.type === 'checkbox' ? t.checked : t.value;
+    if (S.route.screen === 'charEdit') {
+      CharUndo.typed(t.dataset.bind);
+      const u = $('[data-act="char-undo"]');
+      if (u) u.disabled = false;
+    }
     setPath(S.draft, t.dataset.bind, v);
     const ai = $(`[data-ai-label="${t.dataset.bind}"]`);
     if (ai) ai.textContent = aiFieldLabel(t.dataset.bind); // "Generate" for an empty box, "Rephrase" once it has text

@@ -3,6 +3,9 @@
 // uses it as the release notes, and the app shows it once after updating.
 
 const CHANGELOG = [
+  { v: '1.16.0', date: '2026-12-02', title: 'Undo in the character editor', items: [
+    'The character editor has an Undo button in its top-right corner. It takes back your changes one step at a time: typing, pictures and colors, checkboxes and AI-written text.',
+  ] },
   { v: '1.15.0', date: '2026-12-02', title: 'Update log', items: [
     'An update log: "What\'s new" on the main menu lists every version and what changed in it.',
     'After an update, Squawk AI shows what\'s new once.',

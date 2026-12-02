@@ -294,7 +294,14 @@ function worldEditHTML() {
         ? `<div class="npc-chips">${d.npcs.map((n) => `<span class="npc-chip">${avatarHTML(n, 24)}<span>@${esc(n.handle)}</span><button class="chip-x" data-act="npc-remove" data-id="${n.id}" title="Remove">×</button></span>`).join('')}</div>
            <button class="btn ghost sm" data-act="npc-reroll">${I.refresh}<span>Replace all NPCs</span></button>`
         : `<p class="muted">NPCs are created when you save, if enabled.</p>`}
-    </section>`;
+    </section>
+    ${S.route.isNew ? '' : `
+    <section class="card-sec">
+      <h2>Continue on another device</h2>
+      <p class="muted">Saves this world and everything every character remembers into one file: squawks and replies, DMs, events and quests, feelings and thoughts, relationships, the log, your stats and the Squawk Times. Open the file on another device with <b>Import</b> on the main menu to pick up the story where you left off.</p>
+      <button class="btn ghost sm" data-act="world-save" data-id="${d.id}">${I.share}<span>Save world with memories</span></button>
+      <small class="muted save-note">Changes you haven't saved in this editor aren't included.</small>
+    </section>`}`;
 
   const footer = `
     ${S.route.isNew ? '' : `<button class="btn danger-ghost" data-act="delete-world">${I.trash}<span>Delete world</span></button>

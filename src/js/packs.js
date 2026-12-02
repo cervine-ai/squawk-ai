@@ -49,6 +49,71 @@ ACTIONS['world-export'] = (el) => {
   ]);
 };
 
+// ---------- full saves: a world with everything that happened in it ----------
+// A save carries the whole world (timeline, DMs, events and quests, feelings, relationships, log,
+// stats, news, stories...) plus every character in it, so the story continues on another device.
+
+ACTIONS['world-save'] = (el) => {
+  const w = getWorld(el.dataset.id);
+  if (!w) return toast('Save the world first.', 'error');
+  const chars = w.characterIds.map(getChar).filter(Boolean);
+  const world = JSON.parse(JSON.stringify(w)); // a snapshot of everything in it
+  savePack(`${slug(w.name)}.save.squawk.json`, { kind: 'save', world, characters: chars.map(exportCharacter) }, 'Worlds');
+};
+
+const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+// Character ids differ between devices: swap every old id (as a value, a key, or half of a
+// DM key "a|b") for the id that character has here. Ids are long random strings, so an exact
+// match is always an id.
+function remapIds(v, map) {
+  if (typeof v === 'string') return map.get(v) ?? v;
+  if (Array.isArray(v)) return v.map((x) => remapIds(x, map));
+  if (v && typeof v === 'object') {
+    const out = {};
+    for (const [k, x] of Object.entries(v)) {
+      if (BAD_KEYS.has(k)) continue;
+      const key = k.includes('|') ? k.split('|').map((p) => map.get(p) ?? p).sort().join('|') : map.get(k) ?? k;
+      out[key] = remapIds(x, map);
+    }
+    return out;
+  }
+  return v;
+}
+
+const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+function importSave(raw, refMap, stats) {
+  if (!isObj(raw) || typeof raw.name !== 'string') return null;
+  const w = remapIds(raw, refMap);
+  w.id = uid(); // a new world here, even if this device has the original
+  w.name = cleanStr(w.name, 60).trim() || 'Imported world';
+  // Shapes the app relies on; anything missing or wrong is rebuilt by migrate().
+  for (const k of ['squawks', 'notifications', 'events', 'log', 'stories', 'npcs', 'news', 'worldAchievements', 'characterIds', 'napTimes', 'traits']) if (!Array.isArray(w[k])) delete w[k];
+  for (const k of ['dms', 'bonds', 'relationships', 'autoDm', 'blocked', 'charStats', 'notificationsBy', 'counters', 'achievements', 'fame', 'stats', 'interaction', 'user', 'selfUser', 'activityLog']) if (k in w && !isObj(w[k])) delete w[k];
+  if (!isObj(w.user)) w.user = { name: 'You', handle: 'you', bio: '', avatar: null, color: '#4c7dff', followers: 0 };
+  // Pictures must be embedded image data; nothing is loaded from elsewhere.
+  for (const who of [w.user, w.selfUser]) if (isObj(who)) { who.avatar = cleanImg(who.avatar); who.banner = cleanImg(who.banner); }
+  w.banner = cleanImg(w.banner);
+  w.icon = cleanImg(w.icon);
+  w.squawks = (w.squawks || []).filter(isObj).slice(-20000);
+  for (const s of w.squawks) {
+    s.image = cleanImg(s.image);
+    if (typeof s.text !== 'string') s.text = '';
+    if (!Array.isArray(s.likedBy)) s.likedBy = [];
+  }
+  w.npcs = (w.npcs || []).filter(isObj).slice(0, 40);
+  for (const n of w.npcs) n.avatar = cleanImg(n.avatar, true);
+  // Only characters that came with the save (or were already here) stay in the world.
+  w.characterIds = (w.characterIds || []).filter((id) => getChar(id));
+  if (w.playAs && !w.characterIds.includes(w.playAs)) { w.playAs = null; w.user = { ...(w.selfUser || w.user) }; }
+  for (const ev of w.events || []) ev.busy = false;
+  migrate({ worlds: [w] });
+  Store.data.worlds.push(w);
+  stats.worlds++;
+  return w;
+}
+
 // ---------- import ----------
 
 const cleanStr = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
@@ -79,7 +144,7 @@ function importCharacter(raw, stats) {
   const c = newCharacter({
     name, handle: uniqueHandle(handle || handleFromName(name)),
     bio: cleanStr(raw.bio, 200), personality: cleanStr(raw.personality, 4000), style: cleanStr(raw.style, 600), examples: cleanStr(raw.examples, 2000),
-    avatar: cleanImg(raw.avatar), banner: cleanImg(raw.banner), color: cleanColor(raw.color), verified: raw.verified === true,
+    avatar: cleanImg(raw.avatar, true), banner: cleanImg(raw.banner), color: cleanColor(raw.color), verified: raw.verified === true,
   });
   c.followers = cleanNum(raw.followers, 0, 2e9, c.followers);
   c.following = cleanNum(raw.following, 0, 2e9, c.following);
@@ -135,7 +200,7 @@ function importWorld(raw, refMap, stats) {
 ACTIONS['import-pack'] = async () => {
   const file = await pickFile('.json,application/json');
   if (!file) return;
-  if (file.size > 60e6) return toast('That file is too big to be a Squawk pack.', 'error');
+  if (file.size > 80e6) return toast('That file is too big to be a Squawk pack.', 'error');
   let pack;
   try { pack = JSON.parse(await file.text()); } catch { return toast("That file isn't valid JSON.", 'error'); }
   if (!pack || pack.format !== PACK_FORMAT) return toast("That isn't a Squawk AI export file.", 'error');
@@ -145,11 +210,12 @@ ACTIONS['import-pack'] = async () => {
     const id = importCharacter(raw, stats);
     if (id && raw.ref) refMap.set(raw.ref, id);
   }
-  const w = pack.world ? importWorld(pack.world, refMap, stats) : null;
+  // Characters a save mentions by id, linked to the same character here when there is one.
+  const w = !pack.world ? null : pack.kind === 'save' ? importSave(pack.world, refMap, stats) : importWorld(pack.world, refMap, stats);
   Store.save();
   if (!stats.chars && !stats.worlds && !stats.linked) return toast('Nothing to import in that file.', 'error');
   const parts = [];
-  if (stats.worlds) parts.push(`${stats.worlds} world`);
+  if (stats.worlds) parts.push(pack.kind === 'save' ? `"${w.name}" with all its memories` : `${stats.worlds} world`);
   if (stats.chars) parts.push(`${stats.chars} character${stats.chars === 1 ? '' : 's'}`);
   if (stats.linked) parts.push(`${stats.linked} matched to existing characters`);
   toast('Imported ' + parts.join(', '), 'ok');

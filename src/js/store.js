@@ -152,6 +152,7 @@ function migrate(d) {
   d.relationshipPresets ??= [];
   d.avatarReview ??= {};
   d.customAvatars ??= [];
+  d.theme ??= 'midnight'; // your own theme; a character you play keeps theirs in c.theme
   for (const w of d.worlds) {
     w.npcEnabled ??= false;
     w.playAs ??= null;

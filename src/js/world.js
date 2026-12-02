@@ -46,6 +46,7 @@ ACTIONS['ptab'] = (el) => { S.route.ptab = el.dataset.tab; renderWorld(); };
 function renderWorld() {
   const w = curWorld();
   if (!w) return go({ screen: 'menu', tab: 'worlds' });
+  Theme.sync(); // whoever you play may have changed
   if (S.enteredWorld !== w.id) {
     S.enteredWorld = w.id;
     syncPlayAs(w);
@@ -96,6 +97,7 @@ function navHTML(w) {
       ${item('bookmarks', v === 'bookmarks' ? I.bookmarkFill : I.bookmark, 'Bookmarks', v === 'bookmarks')}
       <button class="nav-item ${isMe ? 'on' : ''}" data-act="profile" data-pid="user">${I.user}<span>Profile</span></button>
       <button class="nav-item" data-act="edit-world" data-id="${w.id}">${I.sliders}<span>World settings</span></button>
+      <button class="nav-item" data-act="theme-open">${I.palette}<span>Theme</span></button>
       <button class="nav-item" data-act="nav-menu">${I.grid}<span>Main menu</span></button>
       <button class="nav-item undo-nav" id="undo-nav" data-act="undo" hidden>${I.undo}<span>Undo</span></button>
     </nav>
@@ -759,6 +761,7 @@ function drawerHeadHTML(w) {
         ${link('profile', I.user, 'Profile', 'data-pid="user"')}
         ${link('nav', I.bookmark, 'Bookmarks', 'data-view="bookmarks"')}
         ${link('edit-world', I.sliders, 'World settings', `data-id="${w.id}"`)}
+        ${link('theme-open', I.palette, 'Theme')}
         ${link('nav-menu', I.grid, 'Main menu · switch world')}
       </nav>
     </div>`;

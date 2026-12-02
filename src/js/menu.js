@@ -9,7 +9,8 @@ function menuHTML() {
   <div class="menu">
     <aside class="menu-side">
       <div class="brand"><img src="../assets/icon.png" alt=""><div><b>Squawk AI</b><span>worlds full of voices</span></div></div>
-      <nav>${tabs.map(([id, icon, label]) => `<button class="menu-tab ${tab === id ? 'on' : ''}" data-act="menu-tab" data-tab="${id}">${icon}<span>${label}</span></button>`).join('')}</nav>
+      <nav>${tabs.map(([id, icon, label]) => `<button class="menu-tab ${tab === id ? 'on' : ''}" data-act="menu-tab" data-tab="${id}">${icon}<span>${label}</span></button>`).join('')}
+        <button class="menu-tab" data-act="theme-open">${I.palette}<span>Theme</span></button></nav>
       <div class="menu-status ${p ? 'ok' : 'warn'}" data-act="menu-tab" data-tab="connections">
         <span class="dot-status"></span>
         <div>${p ? `<b>${esc(p.name)}</b><span>${esc(p.model || 'no model')}${p.vision ? ' · sees images' : ''}</span>` : '<b>No AI connected</b><span>Add a connection to start</span>'}</div>
@@ -402,17 +403,21 @@ function charEditHTML() {
       ${bannerPicker('banner', d)}
       <div class="row2">${field('Display name', 'name', { placeholder: 'e.g. Captain Nova', max: 50 })}${field('Handle', 'handle', { placeholder: 'captain_nova', max: 20, hint: 'Letters, numbers and _ only.' })}</div>
       ${field('Bio', 'bio', { type: 'textarea', rows: 2, placeholder: 'Shown on their profile.', max: 200 })}
+      ${aiFieldHTML('bio')}
       <div class="row2">${field('Followers', 'followers', { type: 'number' })}${field('Following', 'following', { type: 'number' })}</div>
       ${checkbox('Verified badge', 'verified', 'Famous accounts get a badge and bigger like counts.')}
     </section>
     <section class="card-sec">
       <h2>Personality</h2>
       ${field('Personality & backstory', 'personality', { type: 'textarea', rows: 5, placeholder: 'Who are they? What do they care about, love, hate? Relationships with other characters?' })}
+      ${aiFieldHTML('personality')}
       ${field('Writing style', 'style', { type: 'textarea', rows: 2, placeholder: 'e.g. all lowercase, sarcastic, lots of emojis, formal, uses old-timey slang…' })}
+      ${aiFieldHTML('style')}
       ${field('Example squawks (optional)', 'examples', { type: 'textarea', rows: 3, placeholder: 'A few sample posts, one per line, to nail their voice.' })}
+      ${aiFieldHTML('examples')}
       <div class="gen-wrap">
-        <button class="btn ghost sm gen-btn" data-act="gen-char">${I.sparkle}<span>Generate with AI</span></button>
-        ${S.genUndo?.draftId === d.id ? `<button class="btn ghost sm" data-act="gen-undo">${I.undo}<span>Undo</span></button>` : ''}
+        <button class="btn ghost sm gen-btn" data-act="gen-char">${I.sparkle}<span>Generate all with AI</span></button>
+        ${S.genUndo?.draftId === d.id && !S.genUndo.field ? `<button class="btn ghost sm" data-act="gen-undo">${I.undo}<span>Undo</span></button>` : ''}
         <small class="muted">Fills in only the empty boxes, based on what you've written.</small>
       </div>
     </section>
@@ -747,6 +752,42 @@ async function runGenerate(el, keys, fn) {
     el.classList.remove('loading');
   }
 }
+
+// One box at a time: "Generate with AI" writes an empty box, "Rephrase with AI" rewrites a filled one.
+const aiFieldLabel = (key) => (isBlank(S.draft?.[key]) ? 'Generate with AI' : 'Rephrase with AI');
+
+function aiFieldHTML(key) {
+  const d = S.draft;
+  return `<div class="field-ai">
+    <button class="btn ghost sm" data-act="gen-field" data-k="${key}">${I.sparkle}<span data-ai-label="${key}">${aiFieldLabel(key)}</span></button>
+    ${S.genUndo?.draftId === d.id && S.genUndo.field === key ? `<button class="btn ghost sm" data-act="gen-undo">${I.undo}<span>Undo</span></button>` : ''}
+  </div>`;
+}
+
+ACTIONS['gen-field'] = async (el) => {
+  const d = S.draft, key = el.dataset.k;
+  if (!activeProvider()) return toast('Connect an AI first (Main menu → AI connections).', 'error');
+  const current = String(d[key] || '').trim();
+  el.disabled = true;
+  el.classList.add('loading');
+  try {
+    const parent = S.route.parentDraft;
+    const text = await Engine.characterField(
+      seedText([['Name', d.name], ['Bio', d.bio], ['Personality', d.personality], ['Writing style', d.style], ['Example squawks', d.examples]]),
+      parent ? `${parent.name || 'unnamed world'}: ${parent.description || ''}` : '',
+      key, current,
+    );
+    if (S.draft !== d) return; // left the editor meanwhile
+    S.genUndo = { draftId: d.id, field: key, before: { [key]: d[key] } };
+    d[key] = text;
+    render();
+    toast(current ? 'Rephrased. Check it over, then save.' : 'Written. Check it over, then save.', 'ok');
+  } catch (err) {
+    toast(err.message, 'error');
+    el.disabled = false;
+    el.classList.remove('loading');
+  }
+};
 
 ACTIONS['gen-undo'] = () => {
   const u = S.genUndo;

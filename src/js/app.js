@@ -28,6 +28,7 @@ function go(route) {
 function render() {
   const r = S.route;
   Activity.sync();
+  Theme.sync(); // the theme of whoever you are on this screen
   if (r.screen === 'world') return renderWorld();
   const app = $('#app');
   app.className = 'menu-app';
@@ -141,6 +142,8 @@ document.addEventListener('input', (e) => {
   if (t.dataset.bind && S.draft) {
     const v = t.type === 'checkbox' ? t.checked : t.value;
     setPath(S.draft, t.dataset.bind, v);
+    const ai = $(`[data-ai-label="${t.dataset.bind}"]`);
+    if (ai) ai.textContent = aiFieldLabel(t.dataset.bind); // "Generate" for an empty box, "Rephrase" once it has text
     if (t.dataset.bind === 'interaction.attitudeText') {
       S.draft.interaction.attitude = 'custom';
       $$('[data-act="attitude"]').forEach((b) => b.classList.toggle('on', b.dataset.k === 'custom'));
@@ -194,6 +197,7 @@ document.addEventListener('keydown', (e) => {
   // On a phone the keyboard's Enter key adds a line break; "Do it" sends.
   if (e.key === 'Enter' && !e.shiftKey && t.id === 'event-input' && !window.squawk.mobile) { e.preventDefault(); ACTIONS['event-act'](); }
   if (e.key === 'Enter' && t.id === 'story-input') { e.preventDefault(); sendStoryComment(); }
+  if (e.key === 'Enter' && !e.shiftKey && t.id === 'rel-how' && !window.squawk.mobile) { e.preventDefault(); ACTIONS['rel-go'](); }
   if (e.key === 'Enter' && t.id === 'side-q') {
     const q = t.value.trim();
     S.stack.push({ ...S.route, scrollY: window.scrollY });

@@ -917,6 +917,29 @@ ${ev.premise}
     };
   }
 
+  // Writes one box of a character (empty) or rewrites it in fresh words (filled).
+  const CHAR_FIELDS = {
+    bio: { label: 'profile bio', spec: 'one or two lines, max 160 characters', max: 200 },
+    personality: { label: 'personality and backstory', spec: '3-5 sentences about who they are, what they care about, quirks, flaws and relationships', max: 2000 },
+    style: { label: 'writing style', spec: 'one sentence on how they write posts (e.g. "all lowercase, dry jokes, no emoji")', max: 300 },
+    examples: { label: 'example squawks', spec: 'three short example posts in their voice, one per line, nothing else', max: 1000 },
+  };
+
+  async function characterField(seed, worldHint, key, current = '') {
+    const f = CHAR_FIELDS[key];
+    if (!f) throw new Error('Nothing to write there.');
+    const task = current
+      ? `Rephrase the character's ${f.label} below in fresh words. Keep every fact, name and detail and the same meaning, at about the same length (${f.spec}).\n---\n${current}\n---`
+      : `Write the character's ${f.label}: ${f.spec}. Stay true to everything the user wrote about them.`;
+    const out = await raw([
+      { role: 'system', content: `You help write characters for Squawk, a social-network roleplay app where every account is an AI character. Output only the requested text: no label, no quotes, no notes.\n\n${HUMAN_RULES}` },
+      { role: 'user', content: `${worldHint ? `The character lives in this world: ${worldHint}\n\n` : ''}${seed ? `What the user has written about the character:\n${seed}\n\n` : ''}${task}` },
+    ], current ? 0.8 : 1);
+    const text = humanize(out).replace(/^\s*\**\s*(bio|personality(?: (?:and|&) backstory)?|writing style|example squawks)\s*\**\s*:\s*/i, '').replace(/^"|"$/g, '').trim();
+    if (!text) throw new Error('The AI returned nothing. Try again.');
+    return text.slice(0, f.max);
+  }
+
   async function generateWorld(idea) {
     const out = await raw([
       { role: 'system', content: `You invent settings for Squawk, a social-network roleplay app where every account is an AI character. Output ONLY a JSON object.\n\n${HUMAN_RULES}` },
@@ -950,7 +973,7 @@ ${ev.premise}
     onUserSquawk, tick, wake, regenerate, test, typingIn,
     replyToDm, startDm, describeRelationship,
     startEvent, addToEvent, actInEvent, endEvent, inCast, castOf, regenEventTurn, ensureNpcs, react,
-    genStory, commentOnStory, generateCharacter, generateWorld,
+    genStory, commentOnStory, generateCharacter, characterField, generateWorld,
     idle: () => pending === 0,
   };
 })();

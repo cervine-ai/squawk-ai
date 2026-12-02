@@ -71,14 +71,15 @@ const ACTIVITIES = [
   { k: 'stunt', label: 'Try to go viral', desc: 'Pull a stunt. Big clout or big embarrassment.', focus: 'a risky stunt for attention: clout and followers swing big either way', risky: true },
 ];
 
+// ask: the question in the "how do you do it?" pop-up ({name} is the character's first name).
 const REL_ACTIONS = [
-  { k: 'compliment', label: 'Compliment', verb: 'gives them a sincere compliment' },
-  { k: 'hangout', label: 'Hang out', verb: 'spends some time hanging out with them' },
-  { k: 'gift', label: 'Give a gift', verb: 'gives them a gift picked out for them' },
-  { k: 'askout', label: 'Ask out', verb: 'asks them out on a date', yesno: true },
-  { k: 'insult', label: 'Insult', verb: 'insults them to their face' },
-  { k: 'feud', label: 'Start a feud', verb: 'publicly picks a fight with them to start a feud' },
-  { k: 'apologize', label: 'Apologize', verb: 'apologizes to them for how things have gone between them', yesno: true },
+  { k: 'compliment', label: 'Compliment', verb: 'gives them a sincere compliment', ask: 'How do you compliment {name}?', example: 'I tell them their last squawk made my whole day' },
+  { k: 'hangout', label: 'Hang out', verb: 'spends some time hanging out with them', ask: 'What do you and {name} do together?', example: 'we grab food and people-watch for the afternoon' },
+  { k: 'gift', label: 'Give a gift', verb: 'gives them a gift picked out for them', ask: 'What do you give {name}, and how?', example: 'a vintage notebook, wrapped in yesterday\'s newspaper' },
+  { k: 'askout', label: 'Ask out', verb: 'asks them out on a date', yesno: true, ask: 'How do you ask {name} out?', example: 'I slip a note under their door asking them to dinner' },
+  { k: 'insult', label: 'Insult', verb: 'insults them to their face', ask: 'What do you say to {name}?', example: 'I tell them their opinions sound like a fridge humming' },
+  { k: 'feud', label: 'Start a feud', verb: 'publicly picks a fight with them to start a feud', ask: 'How do you start the feud with {name}?', example: 'I quote their squawk and call it the worst take of the year' },
+  { k: 'apologize', label: 'Apologize', verb: 'apologizes to them for how things have gone between them', yesno: true, ask: 'What do you say to {name}?', example: 'I admit I was wrong and promise to make it up to them' },
 ];
 
 const Life = (() => {
@@ -352,11 +353,13 @@ const Life = (() => {
     return { title: a.label + (c ? ` with ${c.name}` : ''), story, res };
   }
 
-  async function doRelAction(worldId, k, charId) {
+  // how: the player's own words for how they do it (optional).
+  async function doRelAction(worldId, k, charId, how = '') {
     const w = getWorld(worldId), act = REL_ACTIONS.find((x) => x.k === k), c = getChar(charId);
+    const said = String(how).trim().slice(0, 500);
     const j = await Engine.json([
       { role: 'system', content: lifeSystem(w, c) },
-      { role: 'user', content: `In person, the player ${act.verb}: to ${c.name}.${blocked(w, c.id) ? ` (${c.name} has blocked the player on Squawk.)` : ''} Decide how ${c.name} reacts, true to their personality, the relationship and their current feelings.\n\nReturn JSON:\n{"story": "1-3 sentences, second person, present tense, with ${c.name} reacting in character (they may speak)", ${act.yesno ? `"accepted": true or false (does ${c.name} say yes / accept it?), ` : ''}"feeling": 0, "effects": ${effectsShape}, "followers": 0, "status": "${c.name}'s new Squawk status, max 8 words", "thought": "${c.name}'s private thought about the player, max 20 words, first person", "achievement": ""}\nfeeling is an integer from -25 to 25: how ${c.name}'s feelings toward the player change. Effects are integers from -10 to 10 for the player, mostly small; followers is usually 0.` },
+      { role: 'user', content: `In person, the player ${act.verb}: to ${c.name}.${said ? ` How they do it, in their own words: "${said}". Follow that closely and react to exactly that.` : ''}${blocked(w, c.id) ? ` (${c.name} has blocked the player on Squawk.)` : ''} Decide how ${c.name} reacts, true to their personality, the relationship and their current feelings.\n\nReturn JSON:\n{"story": "1-3 sentences, second person, present tense, with ${c.name} reacting in character (they may speak)", ${act.yesno ? `"accepted": true or false (does ${c.name} say yes / accept it?), ` : ''}"feeling": 0, "effects": ${effectsShape}, "followers": 0, "status": "${c.name}'s new Squawk status, max 8 words", "thought": "${c.name}'s private thought about the player, max 20 words, first person", "achievement": ""}\nfeeling is an integer from -25 to 25: how ${c.name}'s feelings toward the player change. Effects are integers from -10 to 10 for the player, mostly small; followers is usually 0.` },
     ]);
     const accepted = j.accepted === true || j.accepted === 'true';
     const story = str(j.story, 900);
@@ -691,10 +694,30 @@ ACTIONS['life-nap'] = () => {
     .catch((e) => { if (!/undo/i.test(e.message)) toast(`The Squawk Times: ${e.message}`, 'error'); });
 };
 
+// First ask how you do it; then the character reacts to exactly that.
 ACTIONS['rel-act'] = (el) => {
-  const w = curWorld(), c = getChar(el.dataset.id), act = REL_ACTIONS.find((x) => x.k === el.dataset.k);
+  const c = getChar(el.dataset.id), act = REL_ACTIONS.find((x) => x.k === el.dataset.k);
   if (!c || !act) return;
-  runLife(`${act.label}: ${c.name}…`, () => Life.doRelAction(w.id, act.k, c.id));
+  if (!activeProvider()) return toast('Connect an AI first (Main menu → AI connections).', 'error');
+  S.relHow = { k: act.k, id: c.id };
+  const first = esc(c.name.split(' ')[0]);
+  openModal(`
+    <div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>${esc(act.label)}: ${esc(c.name)}</h2></div>
+    <div class="modal-body">
+      <label class="field"><span>${act.ask.replace('{name}', first)}</span>
+        <textarea id="rel-how" rows="3" maxlength="500" placeholder="e.g. ${esc(act.example)}"></textarea>
+        <small>Leave it empty to let the AI decide.</small></label>
+    </div>
+    <div class="modal-foot"><span class="grow"></span><button class="btn ghost sm" data-act="modal-close">Cancel</button><button class="btn primary sm" data-act="rel-go">${esc(act.label)}</button></div>`, { onClose: () => { S.relHowOpen = false; } });
+  S.relHowOpen = true;
+  setTimeout(() => $('#rel-how')?.focus(), 0);
+};
+
+ACTIONS['rel-go'] = () => {
+  const w = curWorld(), r = S.relHow, act = REL_ACTIONS.find((x) => x.k === r?.k), c = r && getChar(r.id);
+  if (!act || !c) return closeModal();
+  const how = $('#rel-how')?.value.trim() || '';
+  runLife(`${act.label}: ${c.name}…`, () => Life.doRelAction(w.id, act.k, c.id, how));
 };
 
 // Choice cards

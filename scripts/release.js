@@ -5,7 +5,8 @@
 //     itself from these), plus the portable exe
 //
 // Usage (after npm run dist and npm run mobile:apk):
-//   npm run release -- "What's new in this version"
+//   npm run release            (notes come from the version's entry in src/js/changelog.js)
+//   npm run release -- "Other notes"   (overrides them)
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -14,9 +15,12 @@ const path = require('path');
 const REPO = 'cervine-ai/squawk-ai-releases';
 const root = path.join(__dirname, '..');
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-const notes = process.argv.slice(2).join(' ').trim() || `Squawk AI ${version}`;
-
 const fail = (msg) => { console.error(msg); process.exit(1); };
+
+// The in-app update log (src/js/changelog.js) must describe this version; it is also the release notes.
+const log = require(path.join(root, 'src', 'js', 'changelog.js'))[0];
+if (log?.v !== version) fail(`src/js/changelog.js has no entry for ${version} at the top. Add one first.`);
+const notes = process.argv.slice(2).join(' ').trim() || log.items.map((t) => `- ${t}`).join('\n');
 
 // Android: the versionName baked into the APK must match, or the app would offer this update forever.
 const built = path.join(root, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');

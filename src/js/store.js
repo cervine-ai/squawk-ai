@@ -112,6 +112,7 @@ const Store = {
   async load() {
     const res = await window.squawk.loadData();
     if (!res.ok) toast('Could not read saved data: ' + res.error, 'error');
+    this.fresh = !(res.ok && res.value); // a first launch: nothing saved yet
     this.data = migrate(res.ok && res.value ? res.value : seedData());
     if (!res.value) this.saveNow();
   },

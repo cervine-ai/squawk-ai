@@ -12,7 +12,7 @@ const Updater = (() => {
   const installer = () => window.squawk.nativePlugin?.('ApkInstaller') || null;
   const desktop = () => (!window.squawk.mobile && window.squawk.update) || null;
   const enabled = () => Boolean(installer() || desktop());
-  const current = () => window.SQUAWK_VERSION || st.version || '0.0.0';
+  const current = () => window.SQUAWK_VERSION || st.version || CHANGELOG[0].v;
   const parts = (v) => String(v).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
   function isNewer(a, b) {
     const x = parts(a), y = parts(b);
@@ -173,14 +173,47 @@ const Updater = (() => {
   ACTIONS['update-skip'] = () => { localStorage.setItem('squawk.update.skip', st.latest.version); closeModal(); redrawRow(); };
   ACTIONS['update-check'] = () => (st.latest ? showDialog() : check({ manual: true }));
 
+  // ---------- update log ----------
+
+  const dayText = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+
+  // All versions, or (after an update) just the ones that are new to you.
+  function openLog(entries = CHANGELOG, title = 'Update log') {
+    const some = entries.length < CHANGELOG.length;
+    openModal(`
+      <div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>${esc(title)}</h2></div>
+      <div class="modal-body changelog">${entries.map((e) => `
+        <section class="cl-entry">
+          <div class="cl-top"><b>${esc(e.v)}</b>${e.v === current() ? '<span class="pill">You have this</span>' : ''}<span class="grow"></span><span class="muted">${dayText(e.date)}</span></div>
+          <h3>${esc(e.title)}</h3>
+          <ul>${e.items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+        </section>`).join('')}
+      </div>
+      <div class="modal-foot">${some ? '<button class="btn ghost" data-act="changelog">See all updates</button>' : ''}<span class="grow"></span><button class="btn primary" data-act="modal-close">Got it</button></div>`);
+  }
+  ACTIONS.changelog = () => openLog();
+
+  // Once after an update: what changed since the version you had. A fresh install has nothing to compare.
+  function whatsNew() {
+    const now = CHANGELOG[0].v, seen = Store.data.seenVersion;
+    if (seen === now) return;
+    Store.data.seenVersion = now;
+    Store.save();
+    if (Store.fresh) return;
+    const added = seen ? CHANGELOG.filter((e) => isNewer(e.v, seen)) : CHANGELOG.slice(0, 1); // saves from before 1.15 never recorded one
+    if (added.length && !$('#modal-root').firstChild) openLog(added, `What's new in ${now}`);
+  }
+
   // ---------- version row in the main menu ----------
 
   function menuRowHTML() {
-    if (!enabled()) return '';
     const label = st.checking ? 'Checking…' : st.ready ? 'Restart to update' : st.latest ? `Update to ${esc(st.latest.version)}` : 'Check for updates';
     return `<div class="app-version" id="update-row">
       <span>Squawk AI <b>${esc(current())}</b></span>
-      <button class="btn ${st.latest ? 'primary' : 'ghost'} sm" data-act="update-check" ${st.checking ? 'disabled' : ''}>${label}</button>
+      <div class="ver-btns">
+        <button class="btn ghost sm" data-act="changelog">${I.news}<span>What's new</span></button>
+        ${enabled() ? `<button class="btn ${st.latest ? 'primary' : 'ghost'} sm" data-act="update-check" ${st.checking ? 'disabled' : ''}>${label}</button>` : ''}
+      </div>
     </div>`;
   }
 
@@ -198,5 +231,5 @@ const Updater = (() => {
     }
     setTimeout(autoCheck, 3000);
   });
-  return { check, menuRowHTML };
+  return { check, menuRowHTML, whatsNew };
 })();

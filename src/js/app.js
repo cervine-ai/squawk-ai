@@ -228,4 +228,5 @@ window.addEventListener('beforeunload', () => { if (Store._timer) Store.saveNow(
   const ks = await window.squawk.keyStatus(ids);
   if (ks.ok) S.keyStatus = ks.value;
   render();
+  Updater.whatsNew();
 })();

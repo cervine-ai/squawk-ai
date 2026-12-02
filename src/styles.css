@@ -844,6 +844,15 @@ textarea { resize: vertical; line-height: 1.4; }
 /* in-app updates (Android) */
 .app-version { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 28px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; color: var(--muted); font-size: 14px; }
 .app-version b { color: var(--text); }
+.ver-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.changelog { max-height: 62vh; overflow-y: auto; }
+.cl-entry { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.cl-entry:last-child { border-bottom: 0; }
+.cl-top { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.cl-top .muted { font-size: 13px; }
+.cl-entry h3 { margin: 4px 0 6px; font-size: 16px; }
+.cl-entry ul { margin: 0; padding-left: 20px; color: var(--text2); font-size: 14px; line-height: 1.45; }
+.cl-entry li + li { margin-top: 4px; }
 .update-body p { line-height: 1.45; }
 .update-notes { max-height: 40vh; overflow-y: auto; white-space: pre-wrap; padding: 10px 12px; border-radius: 10px; background: var(--bg2); font-size: 14px; color: var(--text2); }
 .update-bar { height: 10px; border-radius: 5px; background: var(--bg3); overflow: hidden; margin-top: 12px; }

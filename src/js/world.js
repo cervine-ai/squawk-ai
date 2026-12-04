@@ -34,7 +34,8 @@ ACTIONS['profile'] = (el) => {
   nav({ view: 'profile', profileId: pid, ptab: 'squawks' });
 };
 ACTIONS['mention'] = (el) => {
-  const id = findByHandle(curWorld(), el.dataset.handle);
+  const w = curWorld();
+  const id = findByHandle(w, el.dataset.handle) || allChars(w).find((c) => c.handle.toLowerCase() === el.dataset.handle.toLowerCase())?.id; // the dead too
   if (!id) return toast(`@${el.dataset.handle} isn't on Squawk in this world.`);
   nav({ view: 'profile', profileId: id, ptab: 'squawks' });
 };
@@ -127,7 +128,7 @@ function centerHTML(w) {
     case 'life':
       return `${header('Life', `@${w.user.handle} in ${w.name}`)}<div id="list"></div>`;
     case 'messages':
-      return r.dmId ? dmChatShellHTML(w, r.dmId) : `${header('Messages', w.name)}<div id="list"></div>`;
+      return r.groupId ? groupChatShellHTML(w, r.groupId) : r.dmId ? dmChatShellHTML(w, r.dmId) : `${header('Messages', w.name)}<div id="list"></div>`;
     case 'bookmarks':
       return `${header('Bookmarks', '@' + w.user.handle)}<div id="list"></div>`;
     case 'profile': {
@@ -184,7 +185,7 @@ function refreshWorld() {
     if (window.scrollY < 80) S.feedCutoff = Date.now();
     list.innerHTML = homeFeed(w);
     $('#stories').innerHTML = storiesRowHTML(w);
-    $('#life-banner').innerHTML = lifeBannerHTML(w);
+    $('#life-banner').innerHTML = lifeBannerHTML(w) + liveBannerHTML(w);
     const fresh = w.squawks.filter((s) => !s.parentId && s.authorId !== 'user' && s.createdAt > S.feedCutoff);
     const pill = $('#newpill');
     pill.hidden = !fresh.length;
@@ -193,7 +194,7 @@ function refreshWorld() {
   else if (r.view === 'notifications') list.innerHTML = notificationsHTML(w);
   else if (r.view === 'log') list.innerHTML = logHTML(w);
   else if (r.view === 'life') list.innerHTML = lifeHTML(w, r.ltab || 'you');
-  else if (r.view === 'messages') { if (r.dmId) refreshDmChat(w, r.dmId); else list.innerHTML = dmListHTML(w); }
+  else if (r.view === 'messages') { if (r.groupId) refreshGroupChat(w, r.groupId); else if (r.dmId) refreshDmChat(w, r.dmId); else list.innerHTML = groupRowsHTML(w) + dmListHTML(w); }
   else if (r.view === 'bookmarks') list.innerHTML = feedList(w, w.squawks.filter((s) => s.bookmarked).reverse(), 'Save squawks for later', 'Bookmark squawks to find them here.');
   else if (r.view === 'profile') { top.innerHTML = profileTopHTML(w, r.profileId); list.innerHTML = profileListHTML(w, r.profileId, r.ptab); }
   else if (r.view === 'thread') { top.innerHTML = threadTopHTML(w, r.threadId); list.innerHTML = childrenOf(w, r.threadId).map((s) => squawkHTML(w, s)).join(''); }
@@ -204,7 +205,7 @@ function refreshWorld() {
   setBadge('notif', unread);
   const logUnread = w.log.filter((l) => !l.read).length;
   setBadge('log', logUnread);
-  const dmUnread = unreadDms(w);
+  const dmUnread = unreadDms(w) + unreadGroups(w);
   setBadge('dm', dmUnread);
   document.title = `${unread + dmUnread ? `(${unread + dmUnread}) ` : ''}${w.name} / Squawk AI`;
 }
@@ -339,6 +340,7 @@ function exploreHTML(w, query) {
   if (!q) {
     const t = trends(w).slice(0, 10);
     return `
+      ${roomsSectionHTML(w)}
       <h3 class="list-title">Trending in ${esc(w.name)}</h3>
       ${t.length ? t.map((x, i) => `<div class="trend" data-act="hashtag" data-tag="${esc(x.tag)}"><span class="muted">${i + 1} · Trending</span><b>#${esc(x.tag)}</b><span class="muted">${x.n} squawk${x.n === 1 ? '' : 's'}</span></div>`).join('') : '<p class="muted pad">No hashtags yet.</p>'}
       <h3 class="list-title">Characters</h3>
@@ -408,7 +410,8 @@ function profileTopHTML(w, pid) {
   const chars = worldChars(w);
   const following = isUser ? chars.length : a.following;
   const followers = isUser ? w.user.followers || 0 : a.followers;
-  const tabs = [['squawks', 'Squawks'], ['replies', 'Replies'], ...(isUser ? [['likes', 'Likes']] : []), ...(isChar ? [['events', 'Events']] : [])];
+  const tabs = [['squawks', 'Squawks'], ['replies', 'Replies'], ...(isUser ? [['likes', 'Likes']] : []), ...(isChar ? [['life', 'Life'], ['memories', 'Memories'], ['events', 'Events']] : [])];
+  const dead = isChar && isDead(w, a.id);
   return `
   <div class="profile">
     <div class="banner" style="--c:${esc(a.color)}">${a.banner ? `<img src="${a.banner}" alt="">` : ''}</div>
@@ -416,19 +419,20 @@ function profileTopHTML(w, pid) {
       <div class="profile-av">${avatarHTML(a, 134)}</div>
       <div class="profile-btns">${isUser
         ? (w.playAs ? `<button class="btn outline" data-act="edit-char" data-id="${w.playAs}">Edit character</button>` : `<button class="btn outline" data-act="edit-profile">Edit profile</button>`)
+        : isChar && dead ? `<button class="btn outline" data-act="edit-char" data-id="${a.id}">Edit character</button>`
         : isChar
           ? `<button class="icon-btn outline-ic" data-act="event-with" data-id="${a.id}" title="Start an event with ${esc(a.name)}">${I.sparkle}</button>
              <button class="icon-btn outline-ic" data-act="open-dm" data-id="${a.id}" title="Message">${I.mail}</button>
              <button class="btn outline" data-act="edit-char" data-id="${a.id}">Edit character</button>`
           : pid === 'self' ? `<span class="pill">Your own profile</span>` : `<span class="pill">NPC</span>`}</div>
     </div>
-    <div class="profile-name">${nameHTML(a)}</div>
+    <div class="profile-name">${nameHTML(a)}${dead ? `<span class="pill bad">${I.candle}Died</span>` : ''}</div>
     <div class="handle">@${esc(a.handle)}</div>
-    ${isChar ? statusBarHTML(w, a) : ''}
+    ${dead ? `<p class="dead-line">${esc(w.dead[a.id].cause)}</p>` : isChar ? statusBarHTML(w, a) : ''}
     ${a.bio ? `<p class="profile-bio">${richText(a.bio)}</p>` : ''}
     ${isUser ? profileLifeHTML(w) : isChar ? charStatsHTML(w, a.id) : ''}
     <div class="profile-meta muted">${I.calendar}<span>${joinedDate(isUser ? w.createdAt : a.createdAt)}</span></div>
-    <div class="profile-counts"><span><b>${fmtCount(following)}</b> Following</span><span><b>${fmtCount(followers)}</b> Followers</span></div>
+    <div class="profile-counts"><span><b>${fmtCount(following)}</b> Following</span><span><b>${fmtCount(followers)}</b> Followers</span>${isUser || isChar ? `<span class="cash-text">${I.cash}<b>${esc(fmtCash(w, cashOf(w, isUser ? 'user' : a.id)))}</b></span>` : ''}</div>
     ${isChar ? relationshipRowHTML(w, a) : ''}
   </div>
   <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${S.route.ptab === k ? 'on' : ''}" data-act="ptab" data-tab="${k}"><span>${l}</span></button>`).join('')}</div>`;
@@ -438,6 +442,8 @@ function profileListHTML(w, pid, tab) {
   if (author(w, pid).missing) return '';
   const name = author(w, pid).name;
   if (tab === 'events') return eventsListHTML(w, pid);
+  if (tab === 'life' && getChar(pid)) return charLifeHTML(w, getChar(pid));
+  if (tab === 'memories' && getChar(pid)) return memoriesHTML(w, getChar(pid));
   if (tab === 'likes') return feedList(w, w.squawks.filter((s) => s.liked).reverse(), 'No likes yet', 'Tap the heart on any squawk.');
   if (tab === 'replies') return feedList(w, w.squawks.filter((s) => s.authorId === pid && s.parentId).reverse(), 'No replies yet', `${name} hasn't replied to anyone.`);
   return feedList(w, w.squawks.filter((s) => s.authorId === pid && !s.parentId).reverse(), 'No squawks yet', `When ${pid === 'user' ? 'you squawk' : name + ' squawks'}, it'll show up here.`);
@@ -493,7 +499,8 @@ function updateTyping() {
   const el = $('#typing');
   const w = curWorld();
   if (!el || !w) return;
-  if (S.route.view === 'messages' && S.route.dmId) updateDmTyping(w);
+  if (S.route.view === 'messages' && S.route.groupId) updateGroupTyping(w);
+  else if (S.route.view === 'messages' && S.route.dmId) updateDmTyping(w);
   const ids = Engine.typingIn(w.id).filter((id) => !id.startsWith('dm:'));
   const list = $('#list');
   $('#typing-skel')?.remove();
@@ -642,6 +649,9 @@ function submitComposer(cid) {
   const image = d.image;
   Undo.mark(w, parentId ? 'your reply' : 'your squawk', () => { S.compose[cid === 'modal' ? 'home' : cid] = { text, image }; });
   const sq = addSquawk(w, { authorId: 'user', text, image, parentId });
+  const spill = cid === 'modal' && S.spill;
+  S.spill = null;
+  if (spill?.worldId === w.id) Society.spilled(w, spill.secretId, sq); // squawking someone's secret
   S.compose[cid] = { text: '', image: null };
   userActed(w);
   if (cid === 'modal') closeModal();
@@ -657,7 +667,7 @@ function submitComposer(cid) {
 
 ACTIONS['compose-modal'] = () => {
   const w = curWorld();
-  openModal(`<div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button></div>${composerHTML(w, 'modal', "What's happening?", null)}`);
+  openModal(`<div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button></div>${composerHTML(w, 'modal', "What's happening?", null)}`, { onClose: () => { S.spill = null; } });
   $('[data-composer="modal"] textarea').focus();
   updateComposer('modal');
 };
@@ -702,11 +712,13 @@ function logHTML(w) {
   if (!w.log.length) return `<div class="empty-state"><h3>Nothing logged yet</h3><p>Every time you squawk, reply, message someone or finish an event, each character's change in feelings, new status and private thought shows up here.</p></div>`;
   return [...w.log].reverse().map((l) => {
     const dmWith = l.kind === 'dm' && (getChar(l.dmId) || author(w, l.dmId));
-    const label = l.label || (l.kind === 'event' ? 'You finished an event' : l.kind === 'reply' ? 'You replied' : dmWith ? `You messaged ${dmWith.name}` : 'You squawked');
+    const group = l.kind === 'group' && w.groups.find((g) => g.id === l.groupId);
+    const label = l.label || (l.kind === 'event' ? 'You finished an event' : l.kind === 'reply' ? 'You replied' : dmWith ? `You messaged ${dmWith.name}` : l.kind === 'group' ? `You wrote in ${group ? Groups.groupName(w, group) : 'a group chat'}` : l.kind === 'room' ? 'You spoke in a live room' : 'You squawked');
     const quoted = !l.label || l.kind === 'viral' || l.kind === 'cancel';
-    const icon = { event: I.sparkle, quest: I.quest, dm: I.mail, nap: I.moon, activity: I.life, card: I.cards, action: I.heart, viral: I.views, cancel: I.x, comeback: I.refresh }[l.kind] || I.feather;
+    const icon = { event: I.sparkle, quest: I.quest, dm: I.mail, nap: I.moon, activity: I.life, card: I.cards, action: I.heart, viral: I.views, cancel: I.x, comeback: I.refresh,
+      secret: I.lock, favor: I.favor, meddle: I.bolt, goal: I.quest, place: I.pin, revive: I.sparkle, death: I.candle, group: I.group, room: I.live }[l.kind] || I.feather;
     const statChips = STATS.filter((x) => l.stats?.[x.k]).map((x) => `<span class="delta ${l.stats[x.k] > 0 ? 'pos' : 'neg'}">${l.stats[x.k] > 0 ? '+' : ''}${l.stats[x.k]} ${x.label}</span>`).join('');
-    const link = l.eventId ? `data-act="view-event" data-id="${l.eventId}"` : l.dmId ? `data-act="open-dm" data-id="${l.dmId}"` : findSq(w, l.squawkId) ? `data-act="open" data-id="${l.squawkId}"` : '';
+    const link = l.eventId ? `data-act="view-event" data-id="${l.eventId}"` : group ? `data-act="open-group" data-id="${group.id}"` : l.dmId ? `data-act="open-dm" data-id="${l.dmId}"` : findSq(w, l.squawkId) ? `data-act="open" data-id="${l.squawkId}"` : '';
     const rows = l.entries.map((e) => {
       const c = getChar(e.charId) || author(w, e.charId);
       const cls = e.delta > 0 ? 'pos' : e.delta < 0 ? 'neg' : 'zero';
@@ -722,7 +734,7 @@ function logHTML(w) {
     }).join('');
     return `
     <section class="log-entry ${l.read ? '' : 'unread'}">
-      <div class="log-head">${icon}<b>${esc(label)}</b>${l.as && (getChar(l.as) || null) ? `<span class="muted">as ${esc(getChar(l.as).name)}</span>` : ''}<span class="muted">· ${timeAgo(l.createdAt)}</span>${l.followers ? `<span class="delta ${l.followers > 0 ? 'pos' : 'neg'}">${l.followers > 0 ? '+' : ''}${l.followers} followers</span>` : ''}${statChips}</div>
+      <div class="log-head">${icon}<b>${esc(label)}</b>${l.as && (getChar(l.as) || null) ? `<span class="muted">as ${esc(getChar(l.as).name)}</span>` : ''}<span class="muted">· ${timeAgo(l.createdAt)}</span>${l.followers ? `<span class="delta ${l.followers > 0 ? 'pos' : 'neg'}">${l.followers > 0 ? '+' : ''}${l.followers} followers</span>` : ''}${l.cash ? `<span class="delta ${l.cash > 0 ? 'pos' : 'neg'}">${l.cash > 0 ? '+' : '-'}${esc(fmtCash(w, Math.abs(l.cash)))}</span>` : ''}${statChips}</div>
       ${l.text ? `<p class="log-trigger" ${link}>${quoted ? `"${esc(l.text.slice(0, 220))}"` : esc(l.text.slice(0, 400))}</p>` : ''}
       ${rows}
     </section>`;

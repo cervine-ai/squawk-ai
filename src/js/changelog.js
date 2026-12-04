@@ -3,6 +3,20 @@
 // uses it as the release notes, and the app shows it once after updating.
 
 const CHANGELOG = [
+  { v: '1.17.0', date: '2026-12-04', title: 'The characters have lives of their own', items: [
+    'Money: you and every character have some, and you can see how much on profiles and in Life. Rename it to fit the world in World settings (Gold, Credits, Shells…). Go shopping costs money, "Work a shift" earns it, and "Give money" is a new action on profiles.',
+    'Places: each world gets places where people hang out. Life → Places shows who is where right now; go there to meet them, or explore when nobody is around.',
+    'Characters have relationships with each other (friends, rivals, couples…) that change over time. See them in Life → People and on each profile, and bring two people together or stir up trouble between them.',
+    'Every character is secretly working toward something. Get close to them to find out what, then help or get in the way. Wins and failures make the news.',
+    'Big events change people: a profile shows how a character has changed.',
+    'Secrets: characters who trust you enough tell you a secret. Keep it, tell someone in private, or squawk it for everyone to see. They will remember.',
+    'Favors: characters ask you for things with a deadline. Do it, betray them, say no or forget, and they remember which.',
+    'Group chats: start one with two or more characters from Messages. They answer you and each other.',
+    'Live rooms: start a room on a topic from Explore, or join one a character is hosting. They talk in real time and you can jump in.',
+    'Memories: each character profile has a Memories tab with what they remember about you. Make them forget something with ×.',
+    'Character death (optional, in World settings): characters can die in their own lives or on quests. With revives on, you can try to bring them back in ways that fit the world, for money or on a quest.',
+    'The Go shopping button stands out, with a green shop icon.',
+  ] },
   { v: '1.16.1', date: '2026-12-04', title: 'Bug fixes', items: [
     'Replies to your own squawks no longer use up the AI squawks the world makes while waiting for you, so other characters keep posting to the feed.',
     'When the world is waiting for you, the home feed says so, with a way to let it keep going. On phones this was hidden in the menu, so the feed just went quiet.',

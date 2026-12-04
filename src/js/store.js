@@ -46,7 +46,8 @@ const ACTIVITY = {
 };
 
 function defaultInteraction() {
-  return { attitude: 'friendly', attitudeText: ATTITUDES.friendly, replyMin: 1, replyMax: 3, aiToAi: true, mentionUser: true, activity: 'normal', maxAiSquawks: 6, difficulty: 'normal', chaos: 3, stories: true, choiceCards: true };
+  return { attitude: 'friendly', attitudeText: ATTITUDES.friendly, replyMin: 1, replyMax: 3, aiToAi: true, mentionUser: true, activity: 'normal', maxAiSquawks: 6, difficulty: 'normal', chaos: 3, stories: true, choiceCards: true,
+    currency: 'Cash', death: false, revives: true };
 }
 
 function newCharacter(fields = {}) {
@@ -71,9 +72,41 @@ function newWorld(fields = {}) {
     meLabels: true, notificationsBy: {}, // 'user' = whoever you play (see relabelMe)
     relationships: {}, autoDm: {}, dms: {}, events: [], aiSinceUser: 0, bonds: {}, log: [], banner: null, icon: null, stories: [],
     ...newLife(),
+    ...newSociety(),
     ...fields,
   };
 }
+
+// The characters' own lives in a world: money, places, how they feel about each other, what they
+// want, how they've changed, secrets, favors, group chats, live rooms, memories and deaths.
+// See society.js and groups.js.
+function newSociety() {
+  return {
+    wallets: {},      // person ('self' or a character id) -> money
+    places: [],       // [{ id, name, desc, regulars: [character ids] }]
+    whereabouts: {},  // character id -> place id
+    movedAt: 0,       // when everyone last moved around
+    charRels: {},     // 'idA|idB' (sorted) -> { kind, score -100..100, note, updatedAt }
+    arcs: {},         // character id -> { goal, progress 0..100, stage, status: active|won|lost, known, history }
+    drift: {},        // character id -> [{ at, text }]: how they've changed
+    secrets: [],      // [{ id, charId, text, trust, known, spread, learnedAt }]
+    favors: [],       // [{ id, charId, title, task, reward, dueDay, status: open|done|failed|betrayed|declined|forgotten, outcome, createdAt }]
+    groups: [],       // group chats: [{ id, name, ownerId, memberIds, messages: [{ id, from, text, createdAt, read }] }]
+    rooms: [],        // live rooms: [{ id, topic, hostId, memberIds, lines: [{ id, from, text, at }], live, createdAt }]
+    memories: {},     // character id -> [{ id, at, text, kind }]: what they remember about you
+    dead: {},         // character id -> { at, cause, options }
+    happenings: [],   // [{ id, at, text }]: what went on in the characters' lives
+    pulseAt: 0,       // when the characters' lives last moved on (Society.pulse)
+  };
+}
+
+// What changes as you play, as opposed to settings. The world editor edits a copy without these,
+// so saving it never touches them.
+const WORLD_STATE_KEYS = [
+  'squawks', 'notifications', 'lastOpened', 'dms', 'events', 'relationships', 'autoDm', 'aiSinceUser', 'bonds', 'log',
+  'stats', 'achievements', 'worldAchievements', 'counters', 'blocked', 'fame', 'pendingCard', 'news', 'lastNewsAt', 'activityLog',
+  'charStats', 'notificationsBy', 'stories', ...Object.keys(newSociety()),
+];
 
 function seedData() {
   const edgar = newCharacter({
@@ -207,6 +240,14 @@ function migrate(d) {
     w.icon ??= null;
     const life = newLife();
     for (const k of Object.keys(life)) w[k] ??= life[k];
+    // Before 1.17 the only memories were event summaries.
+    if (!w.memories) {
+      w.memories = {};
+      for (const e of w.events) if (e.done && e.summary) for (const id of [e.charId, ...(e.withIds || [])]) (w.memories[id] ||= []).push({ id: uid(), at: e.createdAt, text: e.summary, kind: e.quest ? 'quest' : 'event' });
+    }
+    const soc = newSociety();
+    for (const k of Object.keys(soc)) w[k] ??= soc[k];
+    for (const r of w.rooms) r.live = false; // a room cut off by closing the app
     w.stats = { ...life.stats, ...w.stats };
     w.fame = { ...life.fame, ...w.fame };
     for (const e of w.events) e.busy = false; // a call cut off by closing the app
@@ -226,7 +267,10 @@ const getWorld = (id) => Store.data.worlds.find((w) => w.id === id);
 const getProvider = (id) => Store.data.providers.find((p) => p.id === id);
 const activeProvider = () => getProvider(Store.data.activeProviderId) || null;
 const canSeeImages = () => Boolean(activeProvider()?.vision);
-const worldChars = (w) => w.characterIds.filter((id) => id !== w.playAs).map(getChar).filter(Boolean);
+// The characters living in a world, besides the one you play. allChars also has the dead.
+const allChars = (w) => w.characterIds.filter((id) => id !== w.playAs).map(getChar).filter(Boolean);
+const isDead = (w, id) => Boolean(w.dead?.[id]);
+const worldChars = (w) => allChars(w).filter((c) => !isDead(w, c.id));
 const worldNpcs = (w) => (w.npcEnabled ? w.npcs : []);
 const worldActors = (w) => [...worldChars(w), ...worldNpcs(w)];
 // A character or NPC of this world, by id.
@@ -371,6 +415,33 @@ function dmThread(w, charId) { return (w.dms[dmKey(meId(w), charId)] ||= []); }
 const dmPeek = (w, charId) => w.dms[dmKey(meId(w), charId)] || [];
 const unreadDms = (w) => worldChars(w).reduce((n, c) => n + dmPeek(w, c.id).filter((m) => !fromMe(w, m) && !m.read).length, 0);
 
+// ---------- money ----------
+// Everyone has a wallet: you ('user' = whoever you play now, kept under their own id) and every
+// character. A character you haven't met yet starts with money that fits them.
+
+const currencyName = (w) => String(w.interaction?.currency || '').trim() || 'Cash';
+const fmtCash = (w, n) => `${Math.round(n).toLocaleString('en')} ${currencyName(w)}`;
+const walletId = (w, id) => (id === 'user' ? meId(w) : id);
+
+function cashOf(w, id) {
+  const k = walletId(w, id);
+  w.wallets ||= {};
+  return (w.wallets[k] ??= k === 'self' ? 100 : seedCash(getChar(k)));
+}
+
+// Adds (or takes, if negative) money; never below zero. Returns what actually changed.
+function addCash(w, id, n) {
+  const before = cashOf(w, id);
+  w.wallets[walletId(w, id)] = Math.max(0, Math.round(before + (Number(n) || 0)));
+  return w.wallets[walletId(w, id)] - before;
+}
+
+function seedCash(c) {
+  if (!c) return 100;
+  const roll = seededRoll(c.id + ':cash');
+  return c.verified ? roll(2000, 18000) : roll(40, 1500);
+}
+
 // ---------- NPC avatar pool ----------
 
 const Avatars = {
@@ -448,12 +519,17 @@ function playAsIdentity(c, followers) {
 // w.stats belong to whoever you play right now ('self' or a character); everyone else's are kept
 // in w.charStats. A character you haven't played yet gets stats made up from who they are.
 
+// The same numbers every time for the same seed: lo + 0..span.
+function seededRoll(seed) {
+  let h = 2166136261;
+  for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return (lo, span) => { h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; return lo + (h % (span + 1)); };
+}
+
 function seedStats(c) {
   const base = newLife().stats;
   if (!c) return { ...base };
-  let h = 2166136261;
-  for (const ch of c.id + c.handle) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
-  const roll = (lo, span) => { h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; return lo + (h % (span + 1)); };
+  const roll = seededRoll(c.id + c.handle);
   const fame = c.verified ? 45 : Math.min(40, Math.round(Math.log10((c.followers || 0) + 1) * 9));
   return { happiness: roll(30, 50), health: roll(40, 50), smarts: roll(30, 55), looks: roll(30, 55), clout: clamp(roll(5, 25) + fame, 0, 100) };
 }

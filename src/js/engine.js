@@ -100,8 +100,9 @@ const Engine = (() => {
     ].filter(Boolean).join('\n');
   }
 
+  // What a character remembers about the player (Society keeps it; you can make them forget).
   function memories(w, c) {
-    return w.events.filter((e) => inCast(e, c.id) && e.summary).slice(-5).map((e) => `- ${e.summary}`).join('\n');
+    return Society.memoriesOf(w, c.id).slice(-8).map((m) => `- ${m.text}`).join('\n');
   }
 
   function relationshipBlock(w, c) {
@@ -114,7 +115,7 @@ const Engine = (() => {
       parts.push(`## Your current feelings toward @${u.handle}: ${fmtAffinity(b.affinity)} (${feelingLabel(b.affinity)}), on a scale from -100% (hate) through 0 (neutral) to +100% (adore)${b.thought ? `\nYour latest private thought about them: "${b.thought}"` : ''}${b.status ? `\nYour current status: "${b.status}"` : ''}\nLet these colour how you talk to and about them.`);
     }
     const mem = !c.npc && memories(w, c);
-    if (mem) parts.push(`## Things that happened between you and @${u.handle} in person\n${mem}`);
+    if (mem) parts.push(`## What you remember about @${u.handle}\n${mem}`);
     return parts.join('\n\n');
   }
 
@@ -142,6 +143,8 @@ const Engine = (() => {
       `## Other accounts on Squawk\n${accounts}`,
       w.interaction.attitudeText?.trim() && `## How everyone treats @${u.handle} (the user)\n${w.interaction.attitudeText.trim()}`,
       relationshipBlock(w, c),
+      Society.charBlock(w, c),
+      Society.worldBlock(w),
       Life.userStateBlock(w),
       worldTone(w),
       HUMAN_RULES,
@@ -193,13 +196,16 @@ const Engine = (() => {
     }).join('\n');
   }
 
-  function dmMessages(w, c, { initiate = false } = {}) {
+  // note: what the character should bring up (a secret, a favor…) when they write first.
+  function dmMessages(w, c, { initiate = false, note = '' } = {}) {
     const thread = dmPeek(w, c.id).slice(-30);
     const activity = userActivity(w, 5);
     const msgs = [{ role: 'system', content: systemPrompt(w, c, 'dm') }];
     msgs.push({ role: 'user', content: `${activity ? `For context, @${w.user.handle}'s recent public squawks:\n${activity}\n\n` : ''}(The private chat starts below.)` });
     for (const m of thread) msgs.push({ role: fromMe(w, m) ? 'user' : 'assistant', content: m.text });
-    if (initiate) {
+    if (note) {
+      msgs.push({ role: 'user', content: `(System note: ${note} Write only the message.)` });
+    } else if (initiate) {
       msgs.push({ role: 'user', content: `(System note: @${w.user.handle} hasn't written yet. Send them a new private message — about something on your mind, something they squawked, or your relationship. Write only the message.)` });
     }
     return msgs;
@@ -219,7 +225,7 @@ const Engine = (() => {
   async function genPost(worldId, actorId, hint = '') {
     const w = getWorld(worldId);
     const c = w && getActor(w, actorId);
-    if (!c) return;
+    if (!c || isDead(w, c.id)) return;
     await withTyping(worldId, actorId, async () => {
       const text = await ask(postMessages(w, c, hint), c);
       if (!getWorld(worldId)) return;
@@ -236,7 +242,7 @@ const Engine = (() => {
     const w = getWorld(worldId);
     const c = w && getActor(w, actorId);
     const target = w && findSq(w, targetId);
-    if (!c || !target) return;
+    if (!c || !target || isDead(w, c.id)) return;
     await sleep(randInt(400, 1600));
     await withTyping(worldId, actorId, async () => {
       const text = await ask(replyMessages(w, c, target), c);
@@ -331,6 +337,8 @@ const Engine = (() => {
     const dmers = worldChars(w).filter((c) => w.autoDm[c.id] && !spamming(w, c.id) && !Life.blocked(w, c.id));
     if (dmers.length && Math.random() < 0.2) return enqueue(() => sendDm(worldId, pick(dmers).id, { initiate: true }), { auto });
     if (Life.cardsOn(w) && !w.pendingCard && Math.random() < 0.1) return enqueue(async () => { if (await Life.makeCard(worldId, 'tick')) countAi(w); }, { auto });
+    const life = Society.backgroundJob(w); // the characters' own lives: setup, the pulse, secrets, favors, groups, rooms
+    if (life) return enqueue(async () => { if (await life()) countAi(w); }, { auto });
     if (w.interaction.stories !== false && worldChars(w).length && Math.random() < 0.12) {
       return enqueue(() => genStory(worldId, pick(worldChars(w)).id, ''), { auto });
     }
@@ -378,17 +386,18 @@ const Engine = (() => {
     return t.length >= 2 && t.slice(-2).every((m) => !fromMe(w, m));
   }
 
-  async function sendDm(worldId, charId, { initiate = false } = {}) {
+  async function sendDm(worldId, charId, { initiate = false, note = '' } = {}) {
     const w = getWorld(worldId), c = w && getChar(charId);
-    if (!c || Life.blocked(w, charId)) return;
+    if (!c || Life.blocked(w, charId) || isDead(w, charId)) return;
     await sleep(randInt(500, 1500));
-    await withTyping(worldId, 'dm:' + charId, async () => {
-      const text = await ask(dmMessages(w, c, { initiate }), c, 'dm');
+    return withTyping(worldId, 'dm:' + charId, async () => {
+      const text = await ask(dmMessages(w, c, { initiate, note }), c, 'dm');
       if (!getWorld(worldId)) return;
       dmThread(w, charId).push({ id: uid(), from: charId, text, createdAt: Date.now(), read: false, logged: true }); // only your own messages get reactions
       if (initiate) countAi(w);
       Store.save();
       emit('dm', { worldId, charId, fromChar: true });
+      return true;
     });
   }
 
@@ -438,6 +447,7 @@ const Engine = (() => {
       `The player is ${u.name} (@${u.handle})${u.bio ? ' — ' + u.bio : ''}.${u.persona ? ` They are playing this character, so treat them as ${u.name}: ${u.persona}` : ''} Address the player as "you". You control ${who} and everyone else, but never decide the player's actions, words or feelings beyond what they tell you.`,
       cast.length > 1 && `With the player in this scene: ${who}. Give each of them their own voice, opinions and moments.`,
       ...cast.map((c) => personInScene(w, c)),
+      Society.castBlock(w, cast),
       Life.userStateBlock(w),
       ev?.quest && `## This scene is a quest\n${ev.quest.title ? `Quest: ${ev.quest.title}\nGoal: ${ev.quest.goal}` : 'You will define the quest from their private chat.'}\nThe player and ${who} are really doing it together, in person. Give it real obstacles, danger or stakes that fit the world, and let the player's choices decide how it goes: good ideas help, bad ones cost them. ${cast.length > 1 ? 'Each companion helps' : `${who} helps`} in their own way and has opinions. Keep it moving toward the goal; it should be won or lost within about 6-10 exchanges.`,
       worldTone(w),
@@ -533,12 +543,14 @@ ${ev.premise}
 
   // quest: the AI turns the DM conversation with this character into a quest they go on together.
   // withIds: more characters who come along.
-  function startEvent(worldId, charId, { premise = '', quest = false, withIds = [] } = {}) {
+  // revive: the id of a dead character this quest is meant to bring back.
+  function startEvent(worldId, charId, { premise = '', quest = false, withIds = [], revive = null } = {}) {
     const w = getWorld(worldId);
     const c = charId ? getChar(charId) : eventPartner(w);
     if (!c) return null;
     const ev = { id: uid(), charId: c.id, withIds: [...new Set(withIds)].filter((id) => id !== c.id && getChar(id)), premise: premise.trim().slice(0, 2000), turns: [], summary: '', createdAt: Date.now(), done: false, ended: false, busy: true };
-    if (quest) { ev.quest = { title: '', goal: '' }; ev.outcome = null; }
+    if (quest) { ev.quest = typeof quest === 'object' ? { title: quest.title || '', goal: quest.goal || '' } : { title: '', goal: '' }; ev.outcome = null; }
+    if (revive) ev.revive = revive;
     w.events.push(ev);
     Store.save();
     enqueue(async () => {
@@ -613,6 +625,12 @@ ${ev.premise}
         emit('event', { worldId, eventId });
       }
       if (!ev.done) return;
+      for (const p of castOf(w, ev)) Society.remember(w, p.id, ev.summary, ev.quest ? 'quest' : 'event');
+      if (ev.revive && isDead(w, ev.revive) && ev.outcome === 'success') Society.revive(w, ev.revive, ev.quest.title);
+      if (ev.quest && w.interaction.death && res.died) {
+        const gone = castOf(w, ev).find((p) => p.handle.toLowerCase() === String(res.died).replace(/^@/, '').trim().toLowerCase());
+        if (gone) Society.kill(w, gone.id, str(res.died_how, 200) || `Died on the quest "${ev.quest.title}".`);
+      }
       if (ev.quest) {
         const label = `${{ success: 'Quest complete', failure: 'Quest failed' }[ev.outcome] || 'Quest abandoned'}: ${ev.quest.title}`;
         const people = castOf(w, ev).map((p) => {
@@ -623,7 +641,7 @@ ${ev.premise}
       } else {
         await react(worldId, { kind: 'event', eventId: ev.id, text: ev.summary, charIds: castOf(w, ev).map((p) => p.id) });
       }
-      if (Math.random() < 0.6) await genPost(worldId, c.id, `Something just happened between you and @${w.user.handle} in person: ${ev.summary} You might squawk about it — openly or vaguely — or about how you feel now.`);
+      if (Math.random() < 0.6 && !isDead(w, c.id)) await genPost(worldId, c.id, `Something just happened between you and @${w.user.handle} in person: ${ev.summary} You might squawk about it — openly or vaguely — or about how you feel now.`);
     });
   }
 
@@ -638,7 +656,7 @@ ${ev.premise}
 "summary": ONE sentence, at most 35 words, past tense, naming ${names(cast)} and ${u.name}, saying what they did and how it ended
 "effects": how it changed the player, each from -15 to 15, mostly 0: {"happiness": 0, "health": 0, "smarts": 0, "looks": 0, "clout": 0}
 "followers": followers won or lost if word got around, from -200 to 400 (0 if nobody would know)
-"people": one entry for each of ${cast.map((p) => '@' + p.handle).join(', ')}: {"handle": "@handle", "feeling": how their feelings toward the player changed, from -15 to 15, "status": their new Squawk status, max 8 words, "thought": their private thought about the player now, first person, max 20 words}${ach ? `\n"achievement": see below\n\n${ach}` : ''})` }];
+"people": one entry for each of ${cast.map((p) => '@' + p.handle).join(', ')}: {"handle": "@handle", "feeling": how their feelings toward the player changed, from -15 to 15, "status": their new Squawk status, max 8 words, "thought": their private thought about the player now, first person, max 20 words}${w.interaction.death ? `\n"died": "@handle of a companion who died in the story, only if the story clearly killed them; otherwise empty"\n"died_how": "if someone died, one sentence on how"` : ''}${ach ? `\n"achievement": see below\n\n${ach}` : ''})` }];
   }
 
   // ---------- NPCs ----------
@@ -731,6 +749,10 @@ ${ev.premise}
       const c = chars[0];
       const chat = dmPeek(w, c.id).slice(-8).map((m) => `- ${fromMe(w, m) ? u.name : c.name}: ${m.text}`).join('\n');
       what = `@${u.handle} just sent ${c.name} a private message (a DM only ${c.name} can see). The end of their chat, newest last:\n${chat}\n\nReact to what @${u.handle} wrote most recently.`;
+    } else if (trigger.kind === 'group') {
+      what = `@${u.handle} just wrote in a private group chat${trigger.group ? ` called "${trigger.group}"` : ''} with ${chars.map((c) => c.name).join(', ')}. The end of the chat, newest last:\n${trigger.chat || trigger.text}\n\nReact to what @${u.handle} wrote most recently.`;
+    } else if (trigger.kind === 'room') {
+      what = `@${u.handle} took part in a live room about "${trigger.group}" with ${chars.map((c) => c.name).join(', ')}, where everyone could listen. What they said:\n${trigger.text}`;
     } else {
       const sq = findSq(w, trigger.squawkId);
       const parent = sq?.parentId && findSq(w, sq.parentId);
@@ -785,20 +807,20 @@ ${ev.premise}
     // Followers follow the mood: liked moves win some, disliked ones lose some.
     const sum = entries.reduce((n, e) => n + e.delta, 0);
     const f = w.user.followers || 0;
-    let followers = trigger.kind === 'dm' ? 0 // private: nobody else saw it
+    let followers = trigger.kind === 'dm' || trigger.kind === 'group' ? 0 // private: nobody else saw it
       : trigger.kind === 'event'
       ? Math.round(sum * 0.4)
       : Math.round(sum * 1.2 + randInt(0, 4) + Math.sqrt(f) * rand(0, 0.6));
     followers = Math.round(followers * (followers >= 0 ? d.gain : d.hit));
     w.user.followers = Math.max(0, f + followers);
-    w.log.push({ id: uid(), createdAt: Date.now(), kind: trigger.kind, text: trigger.text, squawkId: trigger.squawkId || null, eventId: trigger.eventId || null, dmId: trigger.kind === 'dm' ? chars[0].id : null, as: w.playAs || null, entries, followers, read: false });
+    w.log.push({ id: uid(), createdAt: Date.now(), kind: trigger.kind, text: trigger.text, squawkId: trigger.squawkId || null, eventId: trigger.eventId || null, dmId: trigger.kind === 'dm' ? chars[0].id : null, groupId: trigger.groupId || null, as: w.playAs || null, entries, followers, read: false });
     if (w.log.length > 300) w.log.splice(0, w.log.length - 300);
     Life.afterReaction(w, entries, trigger, /^\W*ACHIEVEMENT\W*:\s*(.+)$/im.exec(out)?.[1]);
     Store.save();
     emit('log', { worldId });
 
     // Sometimes the most affected character posts a story about it.
-    if (trigger.kind !== 'dm' && w.interaction.stories !== false && Math.random() < 0.4) {
+    if (trigger.kind !== 'dm' && trigger.kind !== 'group' && w.interaction.stories !== false && Math.random() < 0.4) {
       const top = [...entries].sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))[0];
       const what = trigger.kind === 'event' ? `what just happened with @${w.user.handle} in person: ${trigger.text}` : `@${w.user.handle}'s squawk: "${trigger.text}"`;
       enqueue(() => genStory(worldId, top.charId, `You just reacted to ${what}. Your private thought: "${top.thought}".`));
@@ -973,7 +995,7 @@ ${ev.premise}
   return {
     json, enqueue, withTyping, post, overnight, characterCard, relationshipBlock, userActivity,
     onUserSquawk, tick, wake, regenerate, test, typingIn,
-    replyToDm, startDm, describeRelationship,
+    replyToDm, startDm, sendDm, describeRelationship, systemPrompt, raw,
     startEvent, addToEvent, actInEvent, endEvent, inCast, castOf, regenEventTurn, ensureNpcs, react,
     genStory, commentOnStory, generateCharacter, characterField, generateWorld,
     idle: () => pending === 0,

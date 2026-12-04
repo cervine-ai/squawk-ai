@@ -65,7 +65,8 @@ const ACTIVITIES = [
   { k: 'party', label: 'Go to a party', desc: 'Fun and clout, maybe a hangover.', focus: 'happiness and clout, sometimes health goes down', company: true },
   { k: 'study', label: 'Study', desc: 'Smarts.', focus: 'mostly smarts; it can be boring' },
   { k: 'doctor', label: 'See a doctor', desc: 'Health.', focus: 'mostly health; it may bring bad news' },
-  { k: 'shopping', label: 'Go shopping', desc: 'Looks and happiness.', focus: 'looks and happiness' },
+  { k: 'shopping', label: 'Go shopping', desc: 'Spend money on looks and happiness.', focus: 'looks and happiness', spends: true },
+  { k: 'work', label: 'Work a shift', desc: 'Earn some money. Can be tiring.', focus: 'earning money; it can be tiring, boring or stressful', earns: true },
   { k: 'meditate', label: 'Meditate', desc: 'Happiness and calm.', focus: 'happiness and a little health' },
   { k: 'date', label: 'Go on a date', desc: 'Pick someone. Feelings can soar or crash.', focus: "happiness and how the date feels about the player", needsChar: true },
   { k: 'stunt', label: 'Try to go viral', desc: 'Pull a stunt. Big clout or big embarrassment.', focus: 'a risky stunt for attention: clout and followers swing big either way', risky: true },
@@ -79,6 +80,7 @@ const REL_ACTIONS = [
   { k: 'askout', label: 'Ask out', verb: 'asks them out on a date', yesno: true, ask: 'How do you ask {name} out?', example: 'I slip a note under their door asking them to dinner' },
   { k: 'insult', label: 'Insult', verb: 'insults them to their face', ask: 'What do you say to {name}?', example: 'I tell them their opinions sound like a fridge humming' },
   { k: 'feud', label: 'Start a feud', verb: 'publicly picks a fight with them to start a feud', ask: 'How do you start the feud with {name}?', example: 'I quote their squawk and call it the worst take of the year' },
+  { k: 'money', label: 'Give money', verb: 'gives them money', money: true, ask: 'How do you give it to {name}, and why?', example: 'I slip it into their jacket pocket for the rent' },
   { k: 'apologize', label: 'Apologize', verb: 'apologizes to them for how things have gone between them', yesno: true, ask: 'What do you say to {name}?', example: 'I admit I was wrong and promise to make it up to them' },
 ];
 
@@ -104,6 +106,7 @@ const Life = (() => {
       `Stats (0-100): ${STATS.map((x) => `${x.label} ${Math.round(s[x.k])}`).join(', ')}.`,
       traits.length && `Traits: ${traits.map((t) => t.prompt).join('; ')}.`,
       `Followers: ${fmtCount(u.followers || 0)}${w.fame.verified ? ', verified on Squawk' : ''}.`,
+      `Money: ${fmtCash(w, cashOf(w, 'user'))}.`,
       w.wokeAt && Date.now() - w.wokeAt < 30 * 60_000
         ? `It's a new day${w.startDate ? '' : ` (${worldDate(w)})`}: they just woke up from a good sleep.`
         : !w.startDate && `It's ${worldDate(w)}.`,
@@ -134,6 +137,7 @@ const Life = (() => {
       c.personality && `Personality & background: ${c.personality}`,
       `Relationship with the player: ${rel ? `${rel.name}${rel.description ? ' - ' + rel.description : ''}` : 'nothing special'}.`,
       `Feelings toward the player: ${fmtAffinity(a)} (${feelingLabel(a)}) on a -100% to +100% scale.${blocked(w, c.id) ? ` ${c.name} has blocked the player on Squawk.` : ''}`,
+      `${c.name}'s money: ${fmtCash(w, cashOf(w, c.id))}.`,
     ].filter(Boolean).join('\n');
   }
 
@@ -158,7 +162,7 @@ const Life = (() => {
 
   // ---------- applying effects ----------
 
-  // fx: { effects: {stat: -15..15}, followers, feeling }. Gains are scaled by difficulty and
+  // fx: { effects: {stat: -15..15}, followers, feeling, cash }. Gains are scaled by difficulty and
   // traits, losses by difficulty. Logs the change and checks milestones.
   // people: [{ charId, feeling, status, thought }] for effects on several characters at once.
   function apply(w, fx = {}, { kind, label, text = '', charId = null, damp = false, status = '', thought = '', free = false, eventId = null, people = null } = {}) {
@@ -194,13 +198,14 @@ const Life = (() => {
       entries.push({ charId: p.charId, delta: b.affinity - before, affinity: b.affinity, status: p.status || '', thought: p.thought || '' });
     }
     const followers = w.user.followers - f;
-    w.log.push({ id: uid(), createdAt: Date.now(), kind, label, text, squawkId: null, eventId, as: w.playAs || null, entries, followers, stats, read: false, quiet: true });
+    const cash = fx.cash ? addCash(w, 'user', num(fx.cash, -1e9, 1e9)) : 0;
+    w.log.push({ id: uid(), createdAt: Date.now(), kind, label, text, squawkId: null, eventId, as: w.playAs || null, entries, followers, cash, stats, read: false, quiet: true });
     if (w.log.length > 300) w.log.splice(0, w.log.length - 300);
     if (fx.achievement) unlockWorld(w, fx.achievement);
     check(w);
     Store.save();
     emit('log', { worldId: w.id });
-    return { stats, followers, entries };
+    return { stats, followers, entries, cash };
   }
 
   function unlock(w, id, name) {
@@ -283,8 +288,9 @@ const Life = (() => {
   function afterReaction(w, entries, trigger, achievement) {
     if (achievement) unlockWorld(w, achievement);
     const sum = entries.reduce((n, e) => n + e.delta, 0);
-    const pub = trigger.kind !== 'event' && trigger.kind !== 'dm'; // only public squawks move clout and fame
-    if (trigger.kind !== 'dm') w.stats.clout = clamp(w.stats.clout + clamp(Math.round(sum / 8), -3, 3), 0, 100);
+    const priv = trigger.kind === 'dm' || trigger.kind === 'group';
+    const pub = trigger.kind !== 'event' && !priv; // only public squawks move clout and fame
+    if (!priv) w.stats.clout = clamp(w.stats.clout + clamp(Math.round(sum / 8), -3, 3), 0, 100);
     w.stats.happiness = clamp(w.stats.happiness + clamp(Math.round(sum / 10), -2, 2), 0, 100);
     const fm = w.fame;
     if (pub) {
@@ -342,24 +348,31 @@ const Life = (() => {
   async function doActivity(worldId, k, charId) {
     const w = getWorld(worldId), a = ACTIVITIES.find((x) => x.k === k), c = charId ? getChar(charId) : null;
     const repeat = Date.now() - (w.activityLog[k] || 0) < 30 * 60_000;
+    const have = cashOf(w, 'user');
+    const money = a.spends ? ` They have ${fmtCash(w, have)} to spend.` : a.earns ? ` They have ${fmtCash(w, have)} now.` : '';
+    const cashKey = a.spends ? `, "cash": what they spend, as a negative number (at most ${have}), priced for this world`
+      : a.earns ? ', "cash": what they earn for the shift, a positive number that fits the pay in this world' : '';
     const j = await Engine.json([
       { role: 'system', content: lifeSystem(w, c) },
-      { role: 'user', content: `The player chooses this activity: ${a.label}${c ? ` with ${c.name} (@${c.handle})` : ''}. It affects ${a.focus}.${repeat ? ' They did this very recently too, so it feels less fresh.' : ''}\n\nWrite what happens and how it affects them. Return JSON:\n{"story": "2-4 sentences, second person, present tense, specific to this world${c ? ` and to ${c.name}` : ''}", "effects": ${effectsShape}, "followers": 0${c ? `, "feeling": 0, "status": "${c.name}'s new Squawk status, max 8 words", "thought": "${c.name}'s private thought about the player, max 20 words, first person"` : ''}, "achievement": ""}\nEffects are integers from -15 to 15${a.risky ? '; this is a gamble, so they swing big either way' : ', mostly between -5 and 8'}. followers is usually 0 or small${a.risky ? ' (it can be large, positive or negative, for this stunt)' : ''}.${c ? ` feeling (-20 to 20) is how ${c.name}'s feelings toward the player change.` : ''}` },
+      { role: 'user', content: `The player chooses this activity: ${a.label}${c ? ` with ${c.name} (@${c.handle})` : ''}. It affects ${a.focus}.${money}${repeat ? ' They did this very recently too, so it feels less fresh.' : ''}\n\nWrite what happens and how it affects them. Money here is called ${currencyName(w)}. Return JSON:\n{"story": "2-4 sentences, second person, present tense, specific to this world${c ? ` and to ${c.name}` : ''}", "effects": ${effectsShape}, "followers": 0${cashKey}${c ? `, "feeling": 0, "status": "${c.name}'s new Squawk status, max 8 words", "thought": "${c.name}'s private thought about the player, max 20 words, first person"` : ''}, "achievement": ""}\nEffects are integers from -15 to 15${a.risky ? '; this is a gamble, so they swing big either way' : ', mostly between -5 and 8'}. followers is usually 0 or small${a.risky ? ' (it can be large, positive or negative, for this stunt)' : ''}.${c ? ` feeling (-20 to 20) is how ${c.name}'s feelings toward the player change.` : ''}` },
     ]);
     w.activityLog[k] = Date.now();
     w.counters[k] = (w.counters[k] || 0) + 1;
     const story = str(j.story, 900);
+    j.cash = a.spends ? -Math.min(have, Math.abs(num(j.cash, -1e9, 1e9)) || Math.ceil(have * 0.2)) : a.earns ? Math.max(1, num(j.cash, 0, 1e9)) : 0;
     const res = apply(w, j, { kind: 'activity', label: a.label + (c ? ` with ${c.name}` : ''), text: story, charId: c?.id, damp: repeat, status: str(j.status, 70), thought: str(j.thought, 220) });
     return { title: a.label + (c ? ` with ${c.name}` : ''), story, res };
   }
 
   // how: the player's own words for how they do it (optional).
-  async function doRelAction(worldId, k, charId, how = '') {
+  async function doRelAction(worldId, k, charId, how = '', amount = 0) {
     const w = getWorld(worldId), act = REL_ACTIONS.find((x) => x.k === k), c = getChar(charId);
     const said = String(how).trim().slice(0, 500);
+    amount = act.money ? clamp(Math.round(amount) || 0, 1, cashOf(w, 'user')) : 0;
+    if (act.money && !amount) throw new Error(`You don't have any ${currencyName(w)} to give.`);
     const j = await Engine.json([
       { role: 'system', content: lifeSystem(w, c) },
-      { role: 'user', content: `In person, the player ${act.verb}: to ${c.name}.${said ? ` How they do it, in their own words: "${said}". Follow that closely and react to exactly that.` : ''}${blocked(w, c.id) ? ` (${c.name} has blocked the player on Squawk.)` : ''} Decide how ${c.name} reacts, true to their personality, the relationship and their current feelings.\n\nReturn JSON:\n{"story": "1-3 sentences, second person, present tense, with ${c.name} reacting in character (they may speak)", ${act.yesno ? `"accepted": true or false (does ${c.name} say yes / accept it?), ` : ''}"feeling": 0, "effects": ${effectsShape}, "followers": 0, "status": "${c.name}'s new Squawk status, max 8 words", "thought": "${c.name}'s private thought about the player, max 20 words, first person", "achievement": ""}\nfeeling is an integer from -25 to 25: how ${c.name}'s feelings toward the player change. Effects are integers from -10 to 10 for the player, mostly small; followers is usually 0.` },
+      { role: 'user', content: `In person, the player ${act.verb}${amount ? ` (${fmtCash(w, amount)})` : ''}: to ${c.name}.${said ? ` How they do it, in their own words: "${said}". Follow that closely and react to exactly that.` : ''}${blocked(w, c.id) ? ` (${c.name} has blocked the player on Squawk.)` : ''} Decide how ${c.name} reacts, true to their personality, the relationship and their current feelings.\n\nReturn JSON:\n{"story": "1-3 sentences, second person, present tense, with ${c.name} reacting in character (they may speak)", ${act.yesno ? `"accepted": true or false (does ${c.name} say yes / accept it?), ` : ''}"feeling": 0, "effects": ${effectsShape}, "followers": 0, "status": "${c.name}'s new Squawk status, max 8 words", "thought": "${c.name}'s private thought about the player, max 20 words, first person", "achievement": ""}\nfeeling is an integer from -25 to 25: how ${c.name}'s feelings toward the player change. Effects are integers from -10 to 10 for the player, mostly small; followers is usually 0.` },
     ]);
     const accepted = j.accepted === true || j.accepted === 'true';
     const story = str(j.story, 900);
@@ -370,6 +383,7 @@ const Life = (() => {
       else { w.counters.rejected = (w.counters.rejected || 0) + 1; note = `${c.name} turned you down.`; }
     }
     if (k === 'feud') { w.relationships[c.id] = { ...RELATIONSHIPS.find((r) => r.name === 'Rivals') }; note = `You and ${c.name} are now rivals.`; }
+    if (amount) { j.cash = -amount; addCash(w, c.id, amount); Society.remember(w, c.id, `${w.user.name} gave them ${fmtCash(w, amount)}`, 'money'); }
     const res = apply(w, j, { kind: 'action', label: `${act.label}: ${c.name}`, text: story, charId: c.id, status: str(j.status, 70), thought: str(j.thought, 220) });
     if (k === 'apologize' && accepted && blocked(w, c.id)) {
       const b = bondOf(w, c.id);
@@ -466,7 +480,9 @@ const Life = (() => {
 
   function afterEnter(worldId) {
     const w = getWorld(worldId);
-    if (!w || !activeProvider()) return;
+    if (!w) return;
+    Society.onEnter(w);
+    if (!activeProvider()) return;
     if (!w.worldAchievements.length && worldChars(w).length) queued(() => makeWorldAchievements(worldId)).catch((e) => console.warn('World achievements:', e.message));
     if (!sameDay(w.lastNewsAt || 0, Date.now())) {
       queued(() => makeNews(worldId)).then((ed) => { if (ed && inWorld(worldId)) showNews(ed, true); }).catch((e) => console.warn('Squawk Times:', e.message));
@@ -475,7 +491,7 @@ const Life = (() => {
   }
 
   return {
-    STATS, blocked, cardsOn, userStateBlock, achievementAsk, apply, check, unlock, rollViral, afterReaction,
+    STATS, FX_SHAPE: effectsShape, blocked, cardsOn, userStateBlock, personBlock, lifeSystem, achievementAsk, apply, check, unlock, rollViral, afterReaction,
     makeCard, pickCard, doActivity, doRelAction, nap, makeWorldAchievements, makeNews, onEnter, afterEnter, queued,
     clearFresh: () => fresh.splice(0), fresh: () => [...fresh],
   };
@@ -489,6 +505,7 @@ function fxHTML(w, res, extra = []) {
   const chips = [];
   for (const x of STATS) if (res.stats[x.k]) chips.push(`<span class="fx ${res.stats[x.k] > 0 ? 'pos' : 'neg'}" style="--c:${x.color}">${signed(res.stats[x.k])} ${x.label}</span>`);
   if (res.followers) chips.push(`<span class="fx ${res.followers > 0 ? 'pos' : 'neg'}">${res.followers > 0 ? '+' : '-'}${fmtCount(Math.abs(res.followers))} followers</span>`);
+  if (res.cash) chips.push(`<span class="fx cash ${res.cash > 0 ? 'pos' : 'neg'}">${res.cash > 0 ? '+' : '-'}${esc(fmtCash(w, Math.abs(res.cash)))}</span>`);
   for (const e of res.entries) if (e.delta) chips.push(`<span class="fx ${e.delta > 0 ? 'pos' : 'neg'}">${esc(getChar(e.charId)?.name || '?')} ${signed(e.delta)}%</span>`);
   for (const n of extra) chips.push(`<span class="fx ach">${I.trophy}${esc(n)}</span>`);
   return chips.length ? `<div class="fx-row">${chips.join('')}</div>` : '<p class="muted">Nothing much changed.</p>';
@@ -522,9 +539,9 @@ function lifeBannerHTML(w) {
 }
 
 function lifeHTML(w, tab) {
-  const tabs = [['you', 'You'], ['activities', 'Activities'], ['achievements', 'Achievements'], ['news', 'News']];
-  const bar = `<div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${tab === k ? 'on' : ''}" data-act="ltab" data-tab="${k}"><span>${l}</span></button>`).join('')}</div>`;
-  const body = tab === 'activities' ? activitiesHTML(w) : tab === 'achievements' ? achievementsHTML(w) : tab === 'news' ? newsListHTML(w) : youHTML(w);
+  const tabs = [['you', 'You'], ['activities', 'Activities'], ['places', 'Places'], ['people', 'People'], ['achievements', 'Achievements'], ['news', 'News']];
+  const bar = `<div class="tabs life-tabs">${tabs.map(([k, l]) => `<button class="tab ${tab === k ? 'on' : ''}" data-act="ltab" data-tab="${k}"><span>${l}</span></button>`).join('')}</div>`;
+  const body = tab === 'activities' ? activitiesHTML(w) : tab === 'places' ? placesHTML(w) : tab === 'people' ? peopleHTML(w) : tab === 'achievements' ? achievementsHTML(w) : tab === 'news' ? newsListHTML(w) : youHTML(w);
   return bar + `<div class="life">${body}</div>`;
 }
 
@@ -542,8 +559,10 @@ function youHTML(w) {
       <div class="life-me">${avatarHTML(u, 56)}<div><div>${nameHTML(u)}</div><span class="muted">@${esc(u.handle)} · ${fmtCount(u.followers || 0)} followers</span></div>
         <span class="grow"></span><span class="life-day">Day ${worldDay(w)} · ${esc(dateOnly(Date.now()))}</span></div>
       <div class="fame">${fame}</div>
+      <p class="cash-line">${I.cash}<span>${esc(fmtCash(w, cashOf(w, 'user')))}</span></p>
       ${statBarsHTML(w)}
     </section>
+    ${favorsSectionHTML(w)}
     <section class="life-card">
       <div class="sec-head"><h3>Traits</h3><button class="btn ghost sm" data-act="traits-open">${I.edit}<span>Change</span></button></div>
       ${w.traits.length ? w.traits.map((k) => TRAITS[k] ? `<p class="trait-line"><span class="trait">${esc(TRAITS[k].label)}</span><span class="muted">${esc(TRAITS[k].desc)}</span></p>` : '').join('') : '<p class="muted">No traits yet. Pick up to two: they change how people react to you and what each activity gives you.</p>'}
@@ -559,8 +578,8 @@ function activitiesHTML(w) {
       <button class="act-card nap-card" data-act="life-nap" ${busy ? 'disabled' : ''}>
         <b>${I.moon}Take a nap</b><small>Sleep until tomorrow (day ${worldDay(w) + 1}). Rested, and everything feels fresh.</small>
       </button>${ACTIVITIES.map((a) => `
-      <button class="act-card ${busy === a.k ? 'loading' : ''}" data-act="life-do" data-k="${a.k}" ${busy ? 'disabled' : ''}>
-        <b>${esc(a.label)}</b><small>${esc(a.desc)}</small>
+      <button class="act-card ${a.spends ? 'shop-card' : ''} ${busy === a.k ? 'loading' : ''}" data-act="life-do" data-k="${a.k}" ${busy ? 'disabled' : ''}>
+        <b>${a.spends ? I.shop : a.earns ? I.cash : ''}${esc(a.label)}</b><small>${esc(a.desc)}${a.spends || a.earns ? ` You have ${esc(fmtCash(w, cashOf(w, 'user')))}.` : ''}</small>
       </button>`).join('')}</div>`;
 }
 
@@ -671,6 +690,7 @@ ACTIONS['life-do'] = (el) => {
     return openModal(`<div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>${esc(a.label)} with…</h2></div>
       <div class="modal-body"><div class="play-grid">${chars.map((c) => `<button class="play-card" data-act="life-do" data-k="${a.k}" data-char="${c.id}">${avatarHTML(c, 44)}<span><b>${esc(c.name)}</b><small>${fmtAffinity(bondOf(w, c.id).affinity)} · ${esc(feelingLabel(bondOf(w, c.id).affinity))}</small></span></button>`).join('')}</div></div>`);
   }
+  if (a.spends && cashOf(w, 'user') < 1) return toast(`You're out of ${currencyName(w)}. Work a shift first.`, 'error');
   if (!charId && a.company && chars.length && Math.random() < 0.5) charId = pick(chars).id;
   S.lifeBusy = a.k;
   const who = charId ? getChar(charId)?.name : '';
@@ -687,6 +707,7 @@ ACTIONS['life-nap'] = () => {
   lifeLoading('');
   lifeResult(out.title, out.story, out.res, out.note);
   refreshWorld();
+  Society.afterNap(w);
   if (!activeProvider()) return;
   Engine.overnight(w.id);
   Life.queued(() => Life.makeNews(w.id, { force: true }))
@@ -699,11 +720,14 @@ ACTIONS['rel-act'] = (el) => {
   const c = getChar(el.dataset.id), act = REL_ACTIONS.find((x) => x.k === el.dataset.k);
   if (!c || !act) return;
   if (!activeProvider()) return toast('Connect an AI first (Main menu → AI connections).', 'error');
+  const w = curWorld();
+  if (act.money && cashOf(w, 'user') < 1) return toast(`You don't have any ${currencyName(w)} to give.`, 'error');
   S.relHow = { k: act.k, id: c.id };
   const first = esc(c.name.split(' ')[0]);
   openModal(`
     <div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>${esc(act.label)}: ${esc(c.name)}</h2></div>
     <div class="modal-body">
+      ${act.money ? `<label class="field"><span>How much? You have ${esc(fmtCash(w, cashOf(w, 'user')))}.</span><input id="rel-amount" type="number" min="1" max="${cashOf(w, 'user')}" value="${Math.min(cashOf(w, 'user'), 20)}"></label>` : ''}
       <label class="field"><span>${act.ask.replace('{name}', first)}</span>
         <textarea id="rel-how" rows="3" maxlength="500" placeholder="e.g. ${esc(act.example)}"></textarea>
         <small>Leave it empty to let the AI decide.</small></label>
@@ -717,7 +741,9 @@ ACTIONS['rel-go'] = () => {
   const w = curWorld(), r = S.relHow, act = REL_ACTIONS.find((x) => x.k === r?.k), c = r && getChar(r.id);
   if (!act || !c) return closeModal();
   const how = $('#rel-how')?.value.trim() || '';
-  runLife(`${act.label}: ${c.name}…`, () => Life.doRelAction(w.id, act.k, c.id, how));
+  const amount = Math.round(Number($('#rel-amount')?.value) || 0);
+  if (act.money && (amount < 1 || amount > cashOf(w, 'user'))) return toast(`Pick an amount from 1 to ${cashOf(w, 'user')}.`, 'error');
+  runLife(`${act.label}: ${c.name}…`, () => Life.doRelAction(w.id, act.k, c.id, how, amount));
 };
 
 // Choice cards

@@ -91,6 +91,13 @@ function importSave(raw, refMap, stats) {
   // Shapes the app relies on; anything missing or wrong is rebuilt by migrate().
   for (const k of ['squawks', 'notifications', 'events', 'log', 'stories', 'npcs', 'news', 'worldAchievements', 'characterIds', 'napTimes', 'traits']) if (!Array.isArray(w[k])) delete w[k];
   for (const k of ['dms', 'bonds', 'relationships', 'autoDm', 'blocked', 'charStats', 'notificationsBy', 'counters', 'achievements', 'fame', 'stats', 'interaction', 'user', 'selfUser', 'activityLog']) if (k in w && !isObj(w[k])) delete w[k];
+  // The characters' own lives (1.17): wrong shapes are dropped and rebuilt empty by migrate().
+  for (const k of ['places', 'secrets', 'favors', 'groups', 'rooms', 'happenings']) w[k] = Array.isArray(w[k]) ? w[k].filter(isObj) : undefined;
+  for (const k of ['wallets', 'whereabouts', 'charRels', 'arcs', 'drift', 'memories', 'dead']) if (k in w && !isObj(w[k])) delete w[k];
+  for (const k of ['drift', 'memories']) if (w[k]) for (const id of Object.keys(w[k])) if (!Array.isArray(w[k][id])) delete w[k][id];
+  for (const p of w.places || []) if (!Array.isArray(p.regulars)) p.regulars = [];
+  for (const g of w.groups || []) { if (!Array.isArray(g.memberIds)) g.memberIds = []; g.messages = Array.isArray(g.messages) ? g.messages.filter(isObj) : []; }
+  for (const r of w.rooms || []) { if (!Array.isArray(r.memberIds)) r.memberIds = []; r.lines = Array.isArray(r.lines) ? r.lines.filter(isObj) : []; }
   if (!isObj(w.user)) w.user = { name: 'You', handle: 'you', bio: '', avatar: null, color: '#4c7dff', followers: 0 };
   // Pictures must be embedded image data; nothing is loaded from elsewhere.
   for (const who of [w.user, w.selfUser]) if (isObj(who)) { who.avatar = cleanImg(who.avatar); who.banner = cleanImg(who.banner); }
@@ -173,6 +180,9 @@ function importWorld(raw, refMap, stats) {
     activity: ACTIVITY[ix.activity] ? ix.activity : d.activity, maxAiSquawks: cleanNum(ix.maxAiSquawks, 0, 500, d.maxAiSquawks),
     difficulty: DIFFICULTY[ix.difficulty] ? ix.difficulty : d.difficulty, chaos: cleanNum(ix.chaos, 1, 5, d.chaos),
     stories: typeof ix.stories === 'boolean' ? ix.stories : d.stories,
+    choiceCards: typeof ix.choiceCards === 'boolean' ? ix.choiceCards : d.choiceCards,
+    currency: cleanStr(ix.currency, 24).trim() || d.currency,
+    death: typeof ix.death === 'boolean' ? ix.death : d.death, revives: typeof ix.revives === 'boolean' ? ix.revives : d.revives,
   };
   w.npcEnabled = raw.npcEnabled === true;
   w.npcCount = cleanNum(raw.npcCount, 0, 40, 8);

@@ -196,7 +196,7 @@ ACTIONS['new-world'] = () => {
 
 ACTIONS['edit-world'] = (el) => {
   const w = getWorld(el.dataset.id);
-  S.draft = structuredClone({ ...w, squawks: undefined, notifications: undefined, dms: undefined, events: undefined, log: undefined, stories: undefined });
+  S.draft = structuredClone(Object.fromEntries(Object.entries(w).filter(([k]) => !WORLD_STATE_KEYS.includes(k)))); // settings only
   go({ screen: 'worldEdit', back: S.route.screen === 'world' ? S.route : { screen: 'menu', tab: 'worlds' } });
 };
 
@@ -288,6 +288,13 @@ function worldEditHTML() {
     </section>
 
     <section class="card-sec">
+      <h2>Money, life and death</h2>
+      ${field('Money is called', 'interaction.currency', { max: 24, placeholder: 'Cash', hint: 'Rename it to fit the world: Gold, Credits, Shells, Seeds… You and every character have some.' })}
+      ${checkbox('Character death', 'interaction.death', 'Characters can die, in their own lives as the days go by or on quests. The more chaos, the likelier. The one you play never dies.')}
+      ${checkbox('Revives', 'interaction.revives', 'With death on: you can try to bring the dead back, in ways that fit this world (a ritual, a rare cure, a quest…) that cost money or a quest. Off: death is final.')}
+    </section>
+
+    <section class="card-sec">
       <h2>NPCs</h2>
       ${checkbox('Fill the world with NPCs', 'npcEnabled', 'Random background accounts you didn\'t make. No backstory; generic usernames themed on this world (e.g. a crow world gets squabbler1923, crowconnie). They post and reply too.')}
       ${field('Number of NPCs', 'npcCount', { type: 'number', hint: '1–40. Their pictures come from Main menu → NPC avatars (declined pictures are never used).' })}
@@ -347,6 +354,7 @@ ACTIONS['save-world'] = () => {
   ix.replyMax = clamp(parseInt(ix.replyMax, 10) || 0, ix.replyMin, 10);
   ix.maxAiSquawks = clamp(parseInt(ix.maxAiSquawks, 10) || 0, 0, 500);
   ix.chaos = clamp(parseInt(ix.chaos, 10) || 3, 1, 5);
+  ix.currency = String(ix.currency || '').trim().slice(0, 24) || 'Cash';
   if (!DIFFICULTY[ix.difficulty]) ix.difficulty = 'normal';
   d.npcCount = clamp(parseInt(d.npcCount, 10) || 0, 0, 40);
 
@@ -354,13 +362,10 @@ ACTIONS['save-world'] = () => {
   d.startDate = /^\d{4}-\d{2}-\d{2}$/.test(d.startDate || '') ? d.startDate : '';
   if (!w || d.startDate !== (w.startDate || '')) d.dayShift = dayShiftFor(w || d, d.startDate); // today becomes that date
   if (w) {
-    // Keep things that change outside this editor (timeline, DMs, events, profile settings).
-    const { squawks, notifications, lastOpened, dms, events, relationships, autoDm, aiSinceUser, bonds, log } = w;
-    const { stats, achievements, worldAchievements, counters, blocked, fame, pendingCard, news, lastNewsAt, activityLog } = w;
-    const { charStats, notificationsBy, stories } = w, wasPlaying = w.playAs;
+    // The draft has only settings, so what changes as you play (WORLD_STATE_KEYS) stays as it is.
+    const wasPlaying = w.playAs;
     Undo.clear(w); // undo would also roll back these settings
-    Object.assign(w, d, { squawks, notifications, lastOpened, dms, events, relationships, autoDm, aiSinceUser, bonds, log },
-      { stats, achievements, worldAchievements, counters, blocked, fame, pendingCard, news, lastNewsAt, activityLog, charStats, notificationsBy, stories });
+    Object.assign(w, d);
     switchIdentity(w, wasPlaying, w.playAs); // the editor's play-as change, applied to the real world
     if (d.traits?.length) w.traitsAsked = true;
   } else {
@@ -885,7 +890,8 @@ function playAsChooserHTML(w, act, selected = w.playAs || null) {
     <button class="play-card ${selected === id ? 'on' : ''}" data-act="${act}" data-id="${id || ''}">
       ${avatarHTML(who, 44)}<span><b>${esc(who.name)}</b><small>${esc(sub)}</small></span>
     </button>`;
-  const chars = w.characterIds.map(getChar).filter(Boolean);
+  const real = getWorld(w.id) || w; // a draft has no record of who died
+  const chars = w.characterIds.map(getChar).filter((c) => c && !isDead(real, c.id));
   return `<div class="play-grid">
     ${card(null, self, 'Yourself · @' + (self.handle || 'you'))}
     ${chars.map((c) => card(c.id, c, '@' + c.handle)).join('')}

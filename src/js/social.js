@@ -9,7 +9,7 @@ function relationshipRowHTML(w, c) {
     <button class="rel-pill" data-act="edit-rel" data-id="${c.id}">${I.heart}<span>Relationship with you: <b>${esc(rel?.name || 'World default')}</b></span><span class="rel-change">Change</span></button>
     ${rel?.description ? `<p class="rel-desc">${esc(rel.description)}</p>` : ''}
     ${feelingsHTML(w, c)}
-    ${relActionsHTML(w, c)}
+    ${isDead(w, c.id) ? '' : relActionsHTML(w, c)}
     <label class="switch-row">
       <span><b>Can message you first</b><small>${esc(c.name)} may send you DMs on their own.</small></span>
       <input type="checkbox" class="switch" data-act-change="auto-dm" data-id="${c.id}" ${w.autoDm[c.id] ? 'checked' : ''}>
@@ -154,7 +154,7 @@ function dmChatShellHTML(w, charId) {
       ${avatarHTML(c, 32, true)}
       <div><h2>${nameHTML(c)}</h2><span>@${esc(c.handle)}${relationshipOf(w, c.id) ? ' · ' + esc(relationshipOf(w, c.id).name) : ''}</span></div>
       <span class="grow"></span>
-      ${Life.blocked(w, c.id) ? '' : `<button class="btn sm quest-btn" data-act="dm-quest" data-id="${c.id}" title="Go on a quest with ${esc(c.name)} based on what you've been talking about">${I.quest}<span>Quest</span></button>`}
+      ${Life.blocked(w, c.id) || isDead(w, c.id) ? '' : `<button class="btn sm quest-btn" data-act="dm-quest" data-id="${c.id}" title="Go on a quest with ${esc(c.name)} based on what you've been talking about">${I.quest}<span>Quest</span></button>`}
     </div>
     <div class="dm-intro" data-act="profile" data-pid="${c.id}">
       ${avatarHTML(c, 64)}
@@ -162,7 +162,8 @@ function dmChatShellHTML(w, charId) {
       ${c.bio ? `<p>${esc(c.bio)}</p>` : ''}
     </div>
     <div id="dm-log" class="dm-log"></div>
-    ${Life.blocked(w, c.id)
+    ${isDead(w, c.id) ? `<div class="dm-compose dm-blocked">${esc(c.name)} has died.</div>`
+      : Life.blocked(w, c.id)
       ? `<div class="dm-compose dm-blocked">${esc(c.name)} has blocked you. You can't message them until things get better between you.</div>`
       : `<div class="dm-compose">
       <textarea id="dm-input" rows="1" placeholder="Start a new message" maxlength="1000">${S.dmDraft?.charId === c.id ? esc(S.dmDraft.text) : ''}</textarea>

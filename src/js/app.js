@@ -81,6 +81,15 @@ function emit(type, p) {
     if (S.route.view === 'messages' && S.route.dmId) refreshWorld(); // quest cards in the chat
     return;
   }
+  if (type === 'group') {
+    if (!inWorld(p.worldId)) return;
+    const viewing = S.route.view === 'messages' && S.route.groupId === p.groupId;
+    const g = p.groupId && getWorld(p.worldId).groups.find((x) => x.id === p.groupId);
+    if (g && p.fromChar && !viewing && (document.hasFocus() || window.squawk.mobile)) toast(`New messages in ${Groups.groupName(getWorld(p.worldId), g)}`);
+    refreshWorld();
+    return;
+  }
+  if (type === 'society') { if (inWorld(p.worldId)) refreshWorld(); return; }
   if (type === 'dm') {
     if (!inWorld(p.worldId)) return;
     const viewing = S.route.view === 'messages' && S.route.dmId === p.charId;
@@ -164,7 +173,7 @@ document.addEventListener('input', (e) => {
   if (t.id === 'ev-premise') { S.evSetup.premise = t.value; return; }
   if (t.id === 'ev-edit-text') { S.evEdit.text = t.value; return; }
   if (t.id === 'story-input') { S.story.draft = t.value; return; }
-  if (t.id === 'dm-input') {
+  if (t.id === 'dm-input' || t.id === 'group-input' || t.id === 'room-input') {
     t.style.height = 'auto';
     t.style.height = Math.min(t.scrollHeight, 200) + 'px';
     return;
@@ -199,6 +208,9 @@ document.addEventListener('keydown', (e) => {
     submitComposer(t.dataset.composerText);
   }
   if (e.key === 'Enter' && !e.shiftKey && t.id === 'dm-input') { e.preventDefault(); sendDm(); }
+  if (e.key === 'Enter' && !e.shiftKey && t.id === 'group-input') { e.preventDefault(); sendGroup(); }
+  if (e.key === 'Enter' && !e.shiftKey && t.id === 'room-input') { e.preventDefault(); sayInRoom(); }
+  if (e.key === 'Enter' && !e.shiftKey && t.id === 'how-text' && !window.squawk.mobile) { e.preventDefault(); ACTIONS['how-go'](); }
   // On a phone the keyboard's Enter key adds a line break; "Do it" sends.
   if (e.key === 'Enter' && !e.shiftKey && t.id === 'event-input' && !window.squawk.mobile) { e.preventDefault(); ACTIONS['event-act'](); }
   if (e.key === 'Enter' && t.id === 'story-input') { e.preventDefault(); sendStoryComment(); }

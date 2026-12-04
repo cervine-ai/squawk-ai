@@ -65,7 +65,6 @@ const ACTIVITIES = [
   { k: 'party', label: 'Go to a party', desc: 'Fun and clout, maybe a hangover.', focus: 'happiness and clout, sometimes health goes down', company: true },
   { k: 'study', label: 'Study', desc: 'Smarts.', focus: 'mostly smarts; it can be boring' },
   { k: 'doctor', label: 'See a doctor', desc: 'Health.', focus: 'mostly health; it may bring bad news' },
-  { k: 'shopping', label: 'Go shopping', desc: 'Spend money on looks and happiness.', focus: 'looks and happiness', spends: true },
   { k: 'work', label: 'Work a shift', desc: 'Earn some money. Can be tiring.', focus: 'earning money; it can be tiring, boring or stressful', earns: true },
   { k: 'meditate', label: 'Meditate', desc: 'Happiness and calm.', focus: 'happiness and a little health' },
   { k: 'date', label: 'Go on a date', desc: 'Pick someone. Feelings can soar or crash.', focus: "happiness and how the date feels about the player", needsChar: true },
@@ -107,6 +106,7 @@ const Life = (() => {
       traits.length && `Traits: ${traits.map((t) => t.prompt).join('; ')}.`,
       `Followers: ${fmtCount(u.followers || 0)}${w.fame.verified ? ', verified on Squawk' : ''}.`,
       `Money: ${fmtCash(w, cashOf(w, 'user'))}.`,
+      w.inventory?.length && `Things they bought lately: ${[...new Set(w.inventory.slice(-8).map((x) => x.name))].join(', ')}.`,
       w.wokeAt && Date.now() - w.wokeAt < 30 * 60_000
         ? `It's a new day${w.startDate ? '' : ` (${worldDate(w)})`}: they just woke up from a good sleep.`
         : !w.startDate && `It's ${worldDate(w)}.`,
@@ -349,9 +349,8 @@ const Life = (() => {
     const w = getWorld(worldId), a = ACTIVITIES.find((x) => x.k === k), c = charId ? getChar(charId) : null;
     const repeat = Date.now() - (w.activityLog[k] || 0) < 30 * 60_000;
     const have = cashOf(w, 'user');
-    const money = a.spends ? ` They have ${fmtCash(w, have)} to spend.` : a.earns ? ` They have ${fmtCash(w, have)} now.` : '';
-    const cashKey = a.spends ? `, "cash": what they spend, as a negative number (at most ${have}), priced for this world`
-      : a.earns ? ', "cash": what they earn for the shift, a positive number that fits the pay in this world' : '';
+    const money = a.earns ? ` They have ${fmtCash(w, have)} now.` : '';
+    const cashKey = a.earns ? ', "cash": what they earn for the shift, a positive number that fits the pay in this world' : '';
     const j = await Engine.json([
       { role: 'system', content: lifeSystem(w, c) },
       { role: 'user', content: `The player chooses this activity: ${a.label}${c ? ` with ${c.name} (@${c.handle})` : ''}. It affects ${a.focus}.${money}${repeat ? ' They did this very recently too, so it feels less fresh.' : ''}\n\nWrite what happens and how it affects them. Money here is called ${currencyName(w)}. Return JSON:\n{"story": "2-4 sentences, second person, present tense, specific to this world${c ? ` and to ${c.name}` : ''}", "effects": ${effectsShape}, "followers": 0${cashKey}${c ? `, "feeling": 0, "status": "${c.name}'s new Squawk status, max 8 words", "thought": "${c.name}'s private thought about the player, max 20 words, first person"` : ''}, "achievement": ""}\nEffects are integers from -15 to 15${a.risky ? '; this is a gamble, so they swing big either way' : ', mostly between -5 and 8'}. followers is usually 0 or small${a.risky ? ' (it can be large, positive or negative, for this stunt)' : ''}.${c ? ` feeling (-20 to 20) is how ${c.name}'s feelings toward the player change.` : ''}` },
@@ -359,7 +358,7 @@ const Life = (() => {
     w.activityLog[k] = Date.now();
     w.counters[k] = (w.counters[k] || 0) + 1;
     const story = str(j.story, 900);
-    j.cash = a.spends ? -Math.min(have, Math.abs(num(j.cash, -1e9, 1e9)) || Math.ceil(have * 0.2)) : a.earns ? Math.max(1, num(j.cash, 0, 1e9)) : 0;
+    j.cash = a.earns ? Math.max(1, num(j.cash, 0, 1e9)) : 0;
     const res = apply(w, j, { kind: 'activity', label: a.label + (c ? ` with ${c.name}` : ''), text: story, charId: c?.id, damp: repeat, status: str(j.status, 70), thought: str(j.thought, 220) });
     return { title: a.label + (c ? ` with ${c.name}` : ''), story, res };
   }
@@ -578,8 +577,8 @@ function activitiesHTML(w) {
       <button class="act-card nap-card" data-act="life-nap" ${busy ? 'disabled' : ''}>
         <b>${I.moon}Take a nap</b><small>Sleep until tomorrow (day ${worldDay(w) + 1}). Rested, and everything feels fresh.</small>
       </button>${ACTIVITIES.map((a) => `
-      <button class="act-card ${a.spends ? 'shop-card' : ''} ${busy === a.k ? 'loading' : ''}" data-act="life-do" data-k="${a.k}" ${busy ? 'disabled' : ''}>
-        <b>${a.spends ? I.shop : a.earns ? I.cash : ''}${esc(a.label)}</b><small>${esc(a.desc)}${a.spends || a.earns ? ` You have ${esc(fmtCash(w, cashOf(w, 'user')))}.` : ''}</small>
+      <button class="act-card ${busy === a.k ? 'loading' : ''}" data-act="life-do" data-k="${a.k}" ${busy ? 'disabled' : ''}>
+        <b>${a.earns ? I.cash : ''}${esc(a.label)}</b><small>${esc(a.desc)}${a.earns ? ` You have ${esc(fmtCash(w, cashOf(w, 'user')))}.` : ''}</small>
       </button>`).join('')}</div>`;
 }
 
@@ -690,7 +689,6 @@ ACTIONS['life-do'] = (el) => {
     return openModal(`<div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>${esc(a.label)} with…</h2></div>
       <div class="modal-body"><div class="play-grid">${chars.map((c) => `<button class="play-card" data-act="life-do" data-k="${a.k}" data-char="${c.id}">${avatarHTML(c, 44)}<span><b>${esc(c.name)}</b><small>${fmtAffinity(bondOf(w, c.id).affinity)} · ${esc(feelingLabel(bondOf(w, c.id).affinity))}</small></span></button>`).join('')}</div></div>`);
   }
-  if (a.spends && cashOf(w, 'user') < 1) return toast(`You're out of ${currencyName(w)}. Work a shift first.`, 'error');
   if (!charId && a.company && chars.length && Math.random() < 0.5) charId = pick(chars).id;
   S.lifeBusy = a.k;
   const who = charId ? getChar(charId)?.name : '';

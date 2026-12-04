@@ -92,6 +92,7 @@ function navHTML(w) {
       ${item('home', v === 'home' ? I.homeFill : I.home, 'Home', v === 'home')}
       ${item('explore', I.search, 'Explore', v === 'explore')}
       ${item('life', I.life, 'Life', v === 'life')}
+      ${item('shop', `<span class="shop-ic">${I.shop}</span>`, 'Shop', v === 'shop')}
       ${item('notifications', I.bell, 'Notifications', v === 'notifications', '<span class="badge" data-badge="notif"></span>')}
       ${item('messages', I.mail, 'Messages', v === 'messages', '<span class="badge" data-badge="dm"></span>')}
       ${item('log', I.log, 'Log', v === 'log', '<span class="badge" data-badge="log"></span>')}
@@ -127,6 +128,8 @@ function centerHTML(w) {
       return `${header('Log', 'How characters feel about what you do')}<div id="list"></div>`;
     case 'life':
       return `${header('Life', `@${w.user.handle} in ${w.name}`)}<div id="list"></div>`;
+    case 'shop':
+      return `${header('Shop', w.name)}<div id="list"></div>`;
     case 'messages':
       return r.groupId ? groupChatShellHTML(w, r.groupId) : r.dmId ? dmChatShellHTML(w, r.dmId) : `${header('Messages', w.name)}<div id="list"></div>`;
     case 'bookmarks':
@@ -194,6 +197,7 @@ function refreshWorld() {
   else if (r.view === 'notifications') list.innerHTML = notificationsHTML(w);
   else if (r.view === 'log') list.innerHTML = logHTML(w);
   else if (r.view === 'life') list.innerHTML = lifeHTML(w, r.ltab || 'you');
+  else if (r.view === 'shop') { openShop(w); list.innerHTML = shopHTML(w); }
   else if (r.view === 'messages') { if (r.groupId) refreshGroupChat(w, r.groupId); else if (r.dmId) refreshDmChat(w, r.dmId); else list.innerHTML = groupRowsHTML(w) + dmListHTML(w); }
   else if (r.view === 'bookmarks') list.innerHTML = feedList(w, w.squawks.filter((s) => s.bookmarked).reverse(), 'Save squawks for later', 'Bookmark squawks to find them here.');
   else if (r.view === 'profile') { top.innerHTML = profileTopHTML(w, r.profileId); list.innerHTML = profileListHTML(w, r.profileId, r.ptab); }
@@ -716,7 +720,7 @@ function logHTML(w) {
     const label = l.label || (l.kind === 'event' ? 'You finished an event' : l.kind === 'reply' ? 'You replied' : dmWith ? `You messaged ${dmWith.name}` : l.kind === 'group' ? `You wrote in ${group ? Groups.groupName(w, group) : 'a group chat'}` : l.kind === 'room' ? 'You spoke in a live room' : 'You squawked');
     const quoted = !l.label || l.kind === 'viral' || l.kind === 'cancel';
     const icon = { event: I.sparkle, quest: I.quest, dm: I.mail, nap: I.moon, activity: I.life, card: I.cards, action: I.heart, viral: I.views, cancel: I.x, comeback: I.refresh,
-      secret: I.lock, favor: I.favor, meddle: I.bolt, goal: I.quest, place: I.pin, revive: I.sparkle, death: I.candle, group: I.group, room: I.live }[l.kind] || I.feather;
+      secret: I.lock, favor: I.favor, shop: I.shop, meddle: I.bolt, goal: I.quest, place: I.pin, revive: I.sparkle, death: I.candle, group: I.group, room: I.live }[l.kind] || I.feather;
     const statChips = STATS.filter((x) => l.stats?.[x.k]).map((x) => `<span class="delta ${l.stats[x.k] > 0 ? 'pos' : 'neg'}">${l.stats[x.k] > 0 ? '+' : ''}${l.stats[x.k]} ${x.label}</span>`).join('');
     const link = l.eventId ? `data-act="view-event" data-id="${l.eventId}"` : group ? `data-act="open-group" data-id="${group.id}"` : l.dmId ? `data-act="open-dm" data-id="${l.dmId}"` : findSq(w, l.squawkId) ? `data-act="open" data-id="${l.squawkId}"` : '';
     const rows = l.entries.map((e) => {
@@ -778,6 +782,7 @@ function drawerHeadHTML(w) {
       <div class="m-world">${worldIconHTML(w, 22)}<span>${esc(w.name)}</span></div>
       <nav class="m-links">
         ${link('profile', I.user, 'Profile', 'data-pid="user"')}
+        ${link('nav', `<span class="shop-ic">${I.shop}</span>`, 'Shop', 'data-view="shop"')}
         ${link('nav', I.bookmark, 'Bookmarks', 'data-view="bookmarks"')}
         ${link('edit-world', I.sliders, 'World settings', `data-id="${w.id}"`)}
         ${link('theme-open', I.palette, 'Theme')}

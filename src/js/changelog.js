@@ -3,6 +3,11 @@
 // uses it as the release notes, and the app shows it once after updating.
 
 const CHANGELOG = [
+  { v: '1.18.0', date: '2026-12-04', title: 'The Shop', items: [
+    'A Shop in the left bar (in the menu on phones), with a green shop icon. It sells 15 things that fit the world, each with its price and what it does for your stats.',
+    'The stock changes every day, or press "New stock". What you buy is listed under "Your stuff", and the characters know what you own.',
+    'Go shopping is no longer one of the Life activities: the Shop replaces it.',
+  ] },
   { v: '1.17.0', date: '2026-12-04', title: 'The characters have lives of their own', items: [
     'Money: you and every character have some, and you can see how much on profiles and in Life. Rename it to fit the world in World settings (Gold, Credits, Shells…). Go shopping costs money, "Work a shift" earns it, and "Give money" is a new action on profiles.',
     'Places: each world gets places where people hang out. Life → Places shows who is where right now; go there to meet them, or explore when nobody is around.',

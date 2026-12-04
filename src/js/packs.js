@@ -92,7 +92,9 @@ function importSave(raw, refMap, stats) {
   for (const k of ['squawks', 'notifications', 'events', 'log', 'stories', 'npcs', 'news', 'worldAchievements', 'characterIds', 'napTimes', 'traits']) if (!Array.isArray(w[k])) delete w[k];
   for (const k of ['dms', 'bonds', 'relationships', 'autoDm', 'blocked', 'charStats', 'notificationsBy', 'counters', 'achievements', 'fame', 'stats', 'interaction', 'user', 'selfUser', 'activityLog']) if (k in w && !isObj(w[k])) delete w[k];
   // The characters' own lives (1.17): wrong shapes are dropped and rebuilt empty by migrate().
-  for (const k of ['places', 'secrets', 'favors', 'groups', 'rooms', 'happenings']) w[k] = Array.isArray(w[k]) ? w[k].filter(isObj) : undefined;
+  for (const k of ['places', 'secrets', 'favors', 'groups', 'rooms', 'happenings', 'inventory']) w[k] = Array.isArray(w[k]) ? w[k].filter(isObj) : undefined;
+  if (!isObj(w.shop) || !Array.isArray(w.shop.items)) delete w.shop;
+  else w.shop.items = w.shop.items.filter((x) => isObj(x) && typeof x.name === 'string' && isObj(x.effects));
   for (const k of ['wallets', 'whereabouts', 'charRels', 'arcs', 'drift', 'memories', 'dead']) if (k in w && !isObj(w[k])) delete w[k];
   for (const k of ['drift', 'memories']) if (w[k]) for (const id of Object.keys(w[k])) if (!Array.isArray(w[k][id])) delete w[k][id];
   for (const p of w.places || []) if (!Array.isArray(p.regulars)) p.regulars = [];

@@ -96,6 +96,8 @@ function newSociety() {
     memories: {},     // character id -> [{ id, at, text, kind }]: what they remember about you
     dead: {},         // character id -> { at, cause, options }
     happenings: [],   // [{ id, at, text }]: what went on in the characters' lives
+    shop: { items: [], day: 0 }, // today's stock: [{ id, name, desc, price, effects }] (shop.js)
+    inventory: [],    // what you bought: [{ id, name, desc, price, at }]
     pulseAt: 0,       // when the characters' lives last moved on (Society.pulse)
   };
 }

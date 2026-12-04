@@ -3,6 +3,13 @@
 // uses it as the release notes, and the app shows it once after updating.
 
 const CHANGELOG = [
+  { v: '1.16.1', date: '2026-12-04', title: 'Bug fixes', items: [
+    'Replies to your own squawks no longer use up the AI squawks the world makes while waiting for you, so other characters keep posting to the feed.',
+    'When the world is waiting for you, the home feed says so, with a way to let it keep going. On phones this was hidden in the menu, so the feed just went quiet.',
+    'Stories by the character you play are no longer credited to your own profile after switching in World settings.',
+    'Undo no longer switches you back to who you played before.',
+    'A waiting choice card about a character goes away when you start playing as that character, instead of having them offer something to themselves.',
+  ] },
   { v: '1.16.0', date: '2026-12-02', title: 'Undo in the character editor', items: [
     'The character editor has an Undo button in its top-right corner. It takes back your changes one step at a time: typing, pictures and colors, checkboxes and AI-written text.',
   ] },

@@ -230,7 +230,9 @@ const Engine = (() => {
     });
   }
 
-  async function genReply(worldId, actorId, targetId) {
+  // `answering`: a reply to what you just posted. It's part of your action, so it doesn't count
+  // toward the AI squawks the world makes on its own while you're away (maxAiSquawks).
+  async function genReply(worldId, actorId, targetId, { answering = false } = {}) {
     const w = getWorld(worldId);
     const c = w && getActor(w, actorId);
     const target = w && findSq(w, targetId);
@@ -241,7 +243,7 @@ const Engine = (() => {
       if (!getWorld(worldId) || !findSq(w, targetId)) return;
       const e = engagement(c);
       const sq = addSquawk(w, { authorId: c.id, text, parentId: targetId, likes: Math.round(e.likes / 4), resquawks: Math.round(e.resquawks / 6), views: Math.round(e.views / 3) });
-      countAi(w);
+      if (!answering) countAi(w);
       if (target.authorId === 'user') {
         notify(w, 'reply', c.id, sq.id);
         if (!target.likedBy.includes(c.id) && Math.random() < 0.6) {
@@ -278,7 +280,7 @@ const Engine = (() => {
     for (const c of pool) if (responders.length < target) add(c.id);
 
     enqueue(() => react(worldId, { kind: sq.parentId ? 'reply' : 'squawk', squawkId: sq.id, text: sq.text, charIds: reactors(w, sq) }));
-    for (const id of responders) enqueue(() => genReply(worldId, id, sq.id));
+    for (const id of responders) enqueue(() => genReply(worldId, id, sq.id, { answering: true }));
     if (Math.random() < 0.18) enqueue(() => Life.makeCard(worldId, 'squawk'));
 
     // Sometimes someone jumps in on another account's reply.
@@ -290,7 +292,7 @@ const Engine = (() => {
         if (!replies.length) return;
         const r = pick(replies);
         const other = shuffle(worldActors(w2)).find((c) => c.id !== r.authorId);
-        if (other) await genReply(worldId, other.id, r.id);
+        if (other) await genReply(worldId, other.id, r.id, { answering: true });
       });
     }
   }

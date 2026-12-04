@@ -196,7 +196,7 @@ ACTIONS['new-world'] = () => {
 
 ACTIONS['edit-world'] = (el) => {
   const w = getWorld(el.dataset.id);
-  S.draft = structuredClone({ ...w, squawks: undefined, notifications: undefined, dms: undefined, events: undefined, log: undefined });
+  S.draft = structuredClone({ ...w, squawks: undefined, notifications: undefined, dms: undefined, events: undefined, log: undefined, stories: undefined });
   go({ screen: 'worldEdit', back: S.route.screen === 'world' ? S.route : { screen: 'menu', tab: 'worlds' } });
 };
 
@@ -357,10 +357,10 @@ ACTIONS['save-world'] = () => {
     // Keep things that change outside this editor (timeline, DMs, events, profile settings).
     const { squawks, notifications, lastOpened, dms, events, relationships, autoDm, aiSinceUser, bonds, log } = w;
     const { stats, achievements, worldAchievements, counters, blocked, fame, pendingCard, news, lastNewsAt, activityLog } = w;
-    const { charStats, notificationsBy } = w, wasPlaying = w.playAs;
+    const { charStats, notificationsBy, stories } = w, wasPlaying = w.playAs;
     Undo.clear(w); // undo would also roll back these settings
     Object.assign(w, d, { squawks, notifications, lastOpened, dms, events, relationships, autoDm, aiSinceUser, bonds, log },
-      { stats, achievements, worldAchievements, counters, blocked, fame, pendingCard, news, lastNewsAt, activityLog, charStats, notificationsBy });
+      { stats, achievements, worldAchievements, counters, blocked, fame, pendingCard, news, lastNewsAt, activityLog, charStats, notificationsBy, stories });
     switchIdentity(w, wasPlaying, w.playAs); // the editor's play-as change, applied to the real world
     if (d.traits?.length) w.traitsAsked = true;
   } else {

@@ -504,12 +504,14 @@ function switchIdentity(w, fromId, toId) {
   if ((fromId || 'self') === (toId || 'self')) return;
   swapStats(w, fromId, toId);
   relabelMe(w, fromId, toId);
+  if (toId && w.pendingCard?.charId === toId) w.pendingCard = null; // a choice card about meeting the character you now are
 }
 
 function setPlayAs(w, charId) {
   charId = charId || null;
   if (charId && !getChar(charId)) charId = null;
   if (w.playAs === charId) return;
+  if (Store.data.worlds.includes(w)) Undo.clear(w); // undoing past the switch would switch you back (a draft changes nothing yet)
   switchIdentity(w, w.playAs, charId);
   if (w.playAs) {
     const old = getChar(w.playAs);

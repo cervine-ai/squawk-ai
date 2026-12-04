@@ -289,9 +289,16 @@ function feedList(w, sqs, emptyTitle, emptyText) {
   return sqs.slice(0, 300).map((s) => squawkHTML(w, s)).join('');
 }
 
+// When the world has made its AI squawks for now, it waits for you. Said at the top of the feed,
+// since on phones the right column (which also says it) is tucked away in the menu.
+function waitNoticeHTML(w) {
+  if (budgetLeft(w) || !activeProvider()) return '';
+  return `<div class="notice wait-notice">${I.pause}<div><b>The world is waiting for you.</b> ${w.aiSinceUser} AI squawks since you last did something. Post, reply or like something, or <a data-act="continue-world">let it keep going</a>.</div></div>`;
+}
+
 function homeFeed(w) {
   const sqs = w.squawks.filter((s) => !s.parentId && (s.createdAt <= S.feedCutoff || s.authorId === 'user')).reverse();
-  if (sqs.length) return feedList(w, sqs);
+  if (sqs.length) return waitNoticeHTML(w) + feedList(w, sqs);
   const chars = worldChars(w);
   return `<div class="empty-state">
     <img class="empty-crow" src="../assets/icon.png" alt="">

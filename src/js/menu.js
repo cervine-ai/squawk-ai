@@ -319,11 +319,14 @@ function worldEditHTML() {
       <p class="muted">Saves this world and everything every character remembers into one file: squawks and replies, DMs, events and quests, feelings and thoughts, relationships, the log, your stats and the Squawk Times. Open the file on another device with <b>Import</b> on the main menu to pick up the story where you left off.</p>
       <button class="btn ghost sm" data-act="world-save" data-id="${d.id}">${I.share}<span>Save world with memories</span></button>
       <small class="muted save-note">Changes you haven't saved in this editor aren't included.</small>
+    </section>
+    <section class="card-sec danger-sec">
+      <h2>Danger Zone</h2>
+      <p class="muted">Risky things you can do to this world: mark a character as dead, make everyone forget you, clear the timeline or delete the world.</p>
+      <button class="btn danger-ghost sm" data-act="danger-zone">${I.bolt}<span>Open the Danger Zone</span></button>
     </section>`}`;
 
   const footer = `
-    ${S.route.isNew ? '' : `<button class="btn danger-ghost" data-act="delete-world">${I.trash}<span>Delete world</span></button>
-    <button class="btn ghost" data-act="clear-timeline">Clear timeline</button>`}
     <span class="grow"></span>
     <button class="btn ghost" data-act="editor-cancel">Cancel</button>
     <button class="btn primary" data-act="save-world">${S.route.isNew ? 'Create world' : 'Save'}</button>`;
@@ -391,9 +394,92 @@ ACTIONS['save-world'] = () => {
   else go(S.route.back);
 };
 
+// ---------- the Danger Zone: risky things done to a world right away ----------
+// Opened from World settings. What happens here changes the saved world at once (not when you
+// save the editor), so the editor's draft is kept as it was, apart from who you play.
+
+ACTIONS['danger-zone'] = () => go({ screen: 'worldDanger', worldId: S.draft.id, back: S.route, parentDraft: S.draft });
+
+const dangerWorld = () => getWorld(S.route.worldId);
+
+function dangerZoneHTML() {
+  const w = dangerWorld();
+  if (!w) return '';
+  const people = w.characterIds.map(getChar).filter(Boolean); // the one you play too
+  const rows = people.map((c) => {
+    const d = w.dead[c.id];
+    return `<div class="dz-person ${d ? 'dead' : ''}">${avatarHTML(c, 36)}
+      <span class="dz-txt"><b>${esc(c.name)}</b>${c.id === w.playAs ? ' <span class="muted">· you play them</span>' : ''}<small class="muted">${d ? `Dead. ${esc(d.cause)}` : `@${esc(c.handle)}`}</small></span>
+      ${d ? `<button class="btn ghost sm" data-act="dz-alive" data-id="${c.id}">Bring back to life</button>`
+        : `<button class="btn danger-ghost sm" data-act="dz-kill" data-id="${c.id}">${I.candle}<span>Mark as dead</span></button>`}
+    </div>`;
+  }).join('');
+  const mems = Object.values(w.memories || {}).reduce((n, l) => n + l.length, 0);
+  const item = (title, text, act, label) => `<div class="dz-item"><div class="dz-txt"><b>${title}</b><small class="muted">${text}</small></div><button class="btn danger-ghost sm" data-act="${act}">${label}</button></div>`;
+  const body = `
+    <section class="card-sec dz-intro">
+      <p>${I.bolt}<span>Risky things you can do to <b>${esc(w.name)}</b>. Each one happens as soon as you confirm it, not when you save World settings, and most can't be undone.</span></p>
+    </section>
+    <section class="card-sec">
+      <h2>Mark a character as dead</h2>
+      <p class="muted">They die right away, even with character death off. They stop squawking, the people closest to them react, and the world remembers. If it's the one you play, you go back to being yourself.</p>
+      <div class="dz-list">${rows || '<div class="empty">This world has no characters.</div>'}</div>
+    </section>
+    <section class="card-sec dz-items">
+      ${item('Make everyone forget you', `Wipes what every character remembers about you (${mems} ${mems === 1 ? 'memory' : 'memories'}, the Memories tab on profiles). Squawks, DMs and how they feel about you stay.`, 'dz-forget', 'Wipe memories')}
+      ${item('Clear the timeline', `Deletes all ${w.squawks.length} squawks and every notification. DMs, events and the log stay.`, 'clear-timeline', 'Clear timeline')}
+      ${item('Delete this world', `Deletes ${esc(w.name)} and everything that happened in it. Your characters are kept.`, 'delete-world', `${I.trash}<span>Delete world</span>`)}
+    </section>`;
+  return editorShell('Danger Zone', body, `<span class="grow"></span><button class="btn ghost" data-act="editor-cancel">Done</button>`);
+}
+
+ACTIONS['dz-kill'] = (el) => {
+  const w = dangerWorld(), c = getChar(el.dataset.id);
+  if (!w || !c) return;
+  openModal(`<div class="confirm dz-kill">
+      <h2>Mark ${esc(c.name)} as dead?</h2>
+      <p class="muted">${c.id === w.playAs ? `You play ${esc(c.name)}, so you go back to being yourself.` : `Everyone in ${esc(w.name)} will hear about it.`} ${w.interaction.death && w.interaction.revives ? 'You can try to revive them in the world, or bring them back here.' : 'You can bring them back here.'}</p>
+      <label class="field"><span>How did they die?</span><textarea id="dz-cause" rows="3" maxlength="200" placeholder="e.g. Lost at sea in the great storm."></textarea><small>Optional. The characters will talk about it.</small></label>
+      <button class="btn danger block" data-act="dz-kill-go" data-id="${c.id}">Mark as dead</button>
+      <button class="btn ghost block" data-act="modal-close">Cancel</button>
+    </div>`);
+};
+
+ACTIONS['dz-kill-go'] = (el) => {
+  const w = dangerWorld(), id = el.dataset.id, c = getChar(id), you = id === w?.playAs;
+  const cause = $('#dz-cause')?.value.trim() || '';
+  closeModal();
+  if (!w || !c) return;
+  Undo.clear(w); // undoing something older would bring them back
+  if (!Society.kill(w, id, cause, null, true)) return toast(`${c.name} couldn't be marked as dead.`, 'error');
+  const d = S.route.parentDraft;
+  if (you && d?.playAs === id) setPlayAs(d, null); // so saving the editor doesn't play them again
+  toast(you ? `${c.name} is dead. You're yourself again.` : `${c.name} is dead.`, 'ok');
+  render();
+};
+
+ACTIONS['dz-alive'] = (el) => {
+  const w = dangerWorld(), c = getChar(el.dataset.id);
+  if (!w || !c || !Society.bringBack(w, c.id)) return;
+  Undo.clear(w);
+  toast(`${c.name} is alive again.`, 'ok');
+  render();
+};
+
+ACTIONS['dz-forget'] = async () => {
+  const w = dangerWorld();
+  if (!w || !(await confirmBox(`Make every character in “${w.name}” forget everything they remember about you? This can't be undone.`, { okText: 'Wipe memories' }))) return;
+  w.memories = {};
+  Undo.clear(w);
+  Store.save();
+  toast('Everyone forgot you', 'ok');
+  render();
+};
+
 ACTIONS['delete-world'] = async () => {
-  const w = getWorld(S.draft.id);
+  const w = dangerWorld();
   if (!w || !(await confirmBox(`Delete “${w.name}” and all ${w.squawks.length} of its squawks? This can't be undone. Your characters are kept.`))) return;
+  Undo.clear(w);
   Store.data.worlds = Store.data.worlds.filter((x) => x.id !== w.id);
   Store.save();
   S.draft = null;
@@ -401,12 +487,14 @@ ACTIONS['delete-world'] = async () => {
 };
 
 ACTIONS['clear-timeline'] = async () => {
-  const w = getWorld(S.draft.id);
+  const w = dangerWorld();
   if (!w || !(await confirmBox(`Delete all ${w.squawks.length} squawks and notifications in “${w.name}”? This can't be undone.`))) return;
   w.squawks = [];
   w.notifications = [];
+  Undo.clear(w);
   Store.save();
   toast('Timeline cleared', 'ok');
+  render();
 };
 
 // ---------- character editor ----------

@@ -33,6 +33,7 @@ function render() {
   const app = $('#app');
   app.className = 'menu-app';
   if (r.screen === 'worldEdit') app.innerHTML = worldEditHTML();
+  else if (r.screen === 'worldDanger') app.innerHTML = dangerZoneHTML();
   else if (r.screen === 'charEdit') app.innerHTML = charEditHTML();
   else if (r.screen === 'providerEdit') app.innerHTML = providerEditHTML();
   else app.innerHTML = menuHTML();

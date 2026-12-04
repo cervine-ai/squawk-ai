@@ -3,6 +3,12 @@
 // uses it as the release notes, and the app shows it once after updating.
 
 const CHANGELOG = [
+  { v: '1.21.0', date: '2026-12-05', title: 'The Danger Zone', items: [
+    'World settings has a Danger Zone at the bottom. It opens a page of risky things you can do to the world, each one asked about first and done right away.',
+    'Mark a character as dead, with how they died if you like. It works even with character death off, and for the character you play (you go back to being yourself). Bring them back to life from the same page.',
+    'Make everyone forget you: wipes what every character remembers about you.',
+    'Clear the timeline and Delete world moved here from the bottom of World settings.',
+  ] },
   { v: '1.20.0', date: '2026-12-05', title: 'Events on your own', items: [
     'Start an event with nobody: pick "Just me" when you start one. You head out on your own and meet strangers and locals the AI makes up, and none of the characters show up unless you bring them along with +.',
     'Surprise me builds a scene for you alone; Write my own plays out the scene you describe. Scenes on your own go in the log.',

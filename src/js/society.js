@@ -234,9 +234,10 @@ const Society = (() => {
 
   // The character you play can die too: you go back to being yourself (your own profile never dies).
   // from: what killed them, when it can be taken back (an event's narration: "eventId:turn").
-  function kill(w, charId, cause, from = null) {
+  // force: the Danger Zone in World settings, which works even with character death off.
+  function kill(w, charId, cause, from = null, force = false) {
     const c = getChar(charId);
-    if (!c || !w.interaction.death || isDead(w, charId) || !w.characterIds.includes(charId)) return false;
+    if (!c || (!w.interaction.death && !force) || isDead(w, charId) || !w.characterIds.includes(charId)) return false;
     const you = charId === w.playAs;
     w.dead[charId] = { at: Date.now(), cause: str(cause, 200) || 'Nobody is quite sure how.', options: null, from, you };
     delete w.whereabouts[charId];
@@ -271,6 +272,19 @@ const Society = (() => {
     Engine.post(w.id, charId, `You just came back from the dead, thanks to @${w.user.handle} (${how}). Squawk about it, true to who you are.`);
     emit('society', { worldId: w.id });
     return res;
+  }
+
+  // The Danger Zone: alive again, no questions asked (no cost, no quest, no credit to you).
+  function bringBack(w, charId) {
+    const c = getChar(charId);
+    if (!c || !isDead(w, charId)) return false;
+    delete w.dead[charId];
+    const st = statsOf(w, charId);
+    st.health = Math.max(st.health, 25);
+    happen(w, `${c.name} is alive again.`);
+    Store.save();
+    emit('society', { worldId: w.id });
+    return true;
   }
 
   // ---------- spotting deaths in what happens in person ----------
@@ -649,7 +663,7 @@ Use an empty list when nobody died, and whenever you are not sure.` },
   return {
     remember, forget, memoriesOf, relOf, relsOf, changeRel, placeById, placeOf, peopleAt, moveAround,
     arcOf, goalKnown, secretsOf, spilled, confide, openFavors, askFavor, doFavor, declineFavor, checkDue,
-    kill, revive, reviveOptions, checkDeaths, watchForDeaths, undoDeathsFrom, reviveCompanion, meddle, nudgeGoal, explore, needsSetup, setup, pulse,
+    kill, revive, bringBack, reviveOptions, checkDeaths, watchForDeaths, undoDeathsFrom, reviveCompanion, meddle, nudgeGoal, explore, needsSetup, setup, pulse,
     backgroundJob, onEnter, afterNap, charBlock, worldBlock, castBlock, canMeet, happen, listNames,
   };
 })();

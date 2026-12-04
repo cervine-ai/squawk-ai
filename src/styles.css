@@ -1193,3 +1193,21 @@ input[type=date] { color-scheme: dark; color: var(--text); font: inherit; }
   .web-row > .rel-kind { margin-left: auto; }
 }
 .ev-solo .ic { width: 24px; height: 24px; }
+
+/* ---------- v1.21: the Danger Zone ---------- */
+.danger-sec { border: 1px solid #67070f; border-radius: 16px; margin: 16px 16px 20px; padding-bottom: 16px; }
+.danger-sec h2 { color: var(--bad-text); }
+.danger-sec .ic, .dz-intro .ic { width: 18px; height: 18px; }
+.dz-intro p { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; color: var(--bad-text); }
+.dz-intro p > span { color: var(--text); }
+.dz-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.dz-person, .dz-item { display: flex; align-items: center; gap: 12px; padding: 8px 0; flex-wrap: wrap; }
+.dz-person.dead .avatar { filter: grayscale(1); opacity: 0.7; }
+.dz-txt { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dz-txt small { overflow-wrap: anywhere; font-size: 13px; }
+.card-sec .dz-txt .muted { margin: 0; }
+.dz-person > .btn, .dz-item > .btn { margin-left: auto; flex: none; }
+.dz-items { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; padding-bottom: 16px; }
+.dz-item + .dz-item { border-top: 1px solid var(--line); padding-top: 14px; }
+.dz-kill h2 { margin: 0 0 8px; font-size: 20px; }
+.dz-kill .field { margin: 12px 0 16px; text-align: left; }

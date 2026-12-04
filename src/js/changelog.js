@@ -3,6 +3,12 @@
 // uses it as the release notes, and the app shows it once after updating.
 
 const CHANGELOG = [
+  { v: '1.22.0', date: '2026-12-05', title: 'Characters change world by world', items: [
+    'Edit a character from inside a world (Edit character on their profile or a squawk) and the changes apply in that world only: a new bio, name, picture, personality or writing style there leaves them as they were everywhere else.',
+    'What you don\'t change in a world still follows their own profile, which you edit from Main menu → Characters. That list says which worlds have their own version of them.',
+    '"Use their own profile here" drops a world\'s changes. Saves and exports keep them.',
+    'Write how a character has changed yourself: "How they\'ve changed" on their profile (Life) has an Add button, and × removes an entry. Everyone treats them that way from then on. The ones you write stay; the ones from their lives make way for newer ones.',
+  ] },
   { v: '1.21.0', date: '2026-12-05', title: 'The Danger Zone', items: [
     'World settings has a Danger Zone at the bottom. It opens a page of risky things you can do to the world, each one asked about first and done right away.',
     'Mark a character as dead, with how they died if you like. It works even with character death off, and for the character you play (you go back to being yourself). Bring them back to life from the same page.',

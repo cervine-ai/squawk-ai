@@ -1211,3 +1211,11 @@ input[type=date] { color-scheme: dark; color: var(--text); font: inherit; }
 .dz-item + .dz-item { border-top: 1px solid var(--line); padding-top: 14px; }
 .dz-kill h2 { margin: 0 0 8px; font-size: 20px; }
 .dz-kill .field { margin: 12px 0 16px; text-align: left; }
+
+/* ---------- v1.22: characters edited in one world, changes you write ---------- */
+.in-world-note p { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; }
+.in-world-note .ic { flex: none; width: 18px; height: 18px; color: var(--accent); margin-top: 2px; }
+.in-world-note .btn { margin-bottom: 12px; }
+.drift-row { align-items: baseline; }
+.drift-row > span { flex: 1; }
+.drift-row .chip-x { margin-left: 0; flex: none; }

@@ -9,7 +9,7 @@ const Society = (() => {
   const num = (v, lo, hi) => clamp(Math.round(Number(v)) || 0, lo, hi);
   const handleKey = (h) => String(h || '').replace(/^@/, '').trim().toLowerCase();
   const findIn = (list, h) => { const k = handleKey(h); return k ? list.find((c) => c.handle.toLowerCase() === k || c.name.toLowerCase() === k) || null : null; };
-  const cast = (w) => w.characterIds.map(getChar).filter(Boolean); // everyone: the one you play and the dead too
+  const cast = (w) => w.characterIds.map((id) => getChar(id, w)).filter(Boolean); // everyone: the one you play and the dead too
   const living = (w) => cast(w).filter((c) => !isDead(w, c.id));
   const say = (w, msg, kind) => { if (inWorld(w.id)) toast(msg, kind); };
   const listNames = (list) => list.length < 2 ? list[0] || '' : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
@@ -275,6 +275,20 @@ const Society = (() => {
   }
 
   // The Danger Zone: alive again, no questions asked (no cost, no quest, no credit to you).
+  // How someone has changed as a person: from their lives, or written by you (mine). The AI's
+  // entries make way for newer ones; yours stay until you remove them.
+  // What the AI is told: every change you wrote, and the latest n from their lives.
+  function driftFor(w, charId, n) {
+    const list = w.drift[charId] || [], theirs = list.filter((d) => !d.mine).slice(-n);
+    return list.filter((d) => d.mine || theirs.includes(d));
+  }
+
+  function addDrift(w, charId, text, mine = false) {
+    const list = (w.drift[charId] ||= []);
+    list.push({ at: Date.now(), text, ...(mine && { mine: true }) });
+    while (list.filter((d) => !d.mine).length > 8) list.splice(list.findIndex((d) => !d.mine), 1);
+  }
+
   function bringBack(w, charId) {
     const c = getChar(charId);
     if (!c || !isDead(w, charId)) return false;
@@ -529,7 +543,7 @@ Use an empty list when nobody died, and whenever you are not sure.` },
     const sqs = w.squawks.slice(-24).map((s) => { const a = author(w, s.authorId); return `- ${a.name} (@${a.handle})${s.parentId ? ' replied' : ''}: ${s.text}`; }).join('\n');
     const youDid = w.log.filter((l) => l.createdAt > since && l.label).slice(-6).map((l) => `- ${l.label}`).join('\n');
     const people = chars.map((c) => {
-      const a = arcOf(w, c.id), d = (w.drift[c.id] || []).slice(-2).map((x) => x.text).join('; ');
+      const a = arcOf(w, c.id), d = driftFor(w, c.id, 2).map((x) => x.text).join('; ');
       const rels = relsOf(w, c.id).filter((x) => !isDead(w, x.other.id)).slice(0, 5).map((x) => `@${x.other.handle} ${x.rel.kind} ${x.rel.score > 0 ? '+' : ''}${x.rel.score}${setRel(w, c.id, x.other.id) ? ` (set by the player, keep it${relDesc(w, c.id, x.other.id) ? `: ${relDesc(w, c.id, x.other.id).slice(0, 120)}` : ''})` : ''}`).join(', ');
       return `@${c.handle} (${c.name}): ${(c.personality || c.bio || '').slice(0, 200)}${charRole(w, c.id) ? ` In this world: ${charRole(w, c.id).slice(0, 200)}` : ''}\n  Wants: ${a?.status === 'active' && a.goal ? `${a.goal} (${a.progress}%${a.stage ? `; lately: ${a.stage}` : ''})` : 'nothing in particular right now'}. Money: ${cashOf(w, c.id)}.${d ? ` Lately changed: ${d}.` : ''}${rels ? `\n  Feels about others: ${rels}` : ''}`;
     }).join('\n');
@@ -566,9 +580,7 @@ Use an empty list when nobody died, and whenever you are not sure.` },
     for (const d of (Array.isArray(j.drift) ? j.drift : []).slice(0, 2)) {
       const c = findIn(live, d?.who), text = str(d?.change, 160);
       if (!c || !text) continue;
-      const list = (w2.drift[c.id] ||= []);
-      list.push({ at: Date.now(), text });
-      if (list.length > 8) list.splice(0, list.length - 8);
+      addDrift(w2, c.id, text);
       happen(w2, `${c.name} has changed: ${text}`);
     }
     for (const m of Array.isArray(j.cash) ? j.cash : []) {
@@ -619,7 +631,7 @@ Use an empty list when nobody died, and whenever you are not sure.` },
   // Everything about a character's own life they should keep in mind when they write.
   function charBlock(w, c) {
     if (c.npc || !w.characterIds.includes(c.id)) return '';
-    const a = arcOf(w, c.id), p = placeOf(w, c.id), drift = (w.drift[c.id] || []).slice(-3);
+    const a = arcOf(w, c.id), p = placeOf(w, c.id), drift = driftFor(w, c.id, 3);
     const rels = relsOf(w, c.id).slice(0, 6);
     const secret = secretsOf(w, c.id)[0];
     const favors = w.favors.filter((f) => f.charId === c.id).slice(-3);
@@ -663,7 +675,7 @@ Use an empty list when nobody died, and whenever you are not sure.` },
   return {
     remember, forget, memoriesOf, relOf, relsOf, changeRel, placeById, placeOf, peopleAt, moveAround,
     arcOf, goalKnown, secretsOf, spilled, confide, openFavors, askFavor, doFavor, declineFavor, checkDue,
-    kill, revive, bringBack, reviveOptions, checkDeaths, watchForDeaths, undoDeathsFrom, reviveCompanion, meddle, nudgeGoal, explore, needsSetup, setup, pulse,
+    kill, revive, bringBack, addDrift, reviveOptions, checkDeaths, watchForDeaths, undoDeathsFrom, reviveCompanion, meddle, nudgeGoal, explore, needsSetup, setup, pulse,
     backgroundJob, onEnter, afterNap, charBlock, worldBlock, castBlock, canMeet, happen, listNames,
   };
 })();
@@ -671,14 +683,14 @@ Use an empty list when nobody died, and whenever you are not sure.` },
 // ================= UI =================
 
 // A sheet asking how you do something, then running it. extra: more fields above the text box.
-function howModal({ title, ask, example, button, run, extra = '' }) {
+function howModal({ title, ask, example, button, run, extra = '', hint = 'Leave it empty to let the AI decide.', max = 500 }) {
   S.howRun = run;
   openModal(`
     <div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>${esc(title)}</h2></div>
     <div class="modal-body">${extra}
       <label class="field"><span>${esc(ask)}</span>
-        <textarea id="how-text" rows="3" maxlength="500" placeholder="e.g. ${esc(example)}"></textarea>
-        <small>Leave it empty to let the AI decide.</small></label>
+        <textarea id="how-text" rows="3" maxlength="${max}" placeholder="e.g. ${esc(example)}"></textarea>
+        <small>${esc(hint)}</small></label>
     </div>
     <div class="modal-foot"><span class="grow"></span><button class="btn ghost sm" data-act="modal-close">Cancel</button><button class="btn primary sm" data-act="how-go">${esc(button)}</button></div>`, { onClose: () => { S.howRun = null; } });
   setTimeout(() => $('#how-text')?.focus(), 0);
@@ -742,7 +754,7 @@ ACTIONS['place-go'] = (el) => {
 function peopleHTML(w) {
   const secrets = w.secrets.filter((s) => s.known && getChar(s.charId));
   const rels = [];
-  const chars = w.characterIds.map(getChar).filter(Boolean);
+  const chars = w.characterIds.map((id) => getChar(id, w)).filter(Boolean);
   for (let i = 0; i < chars.length; i++) for (let k = i + 1; k < chars.length; k++) {
     const r = Society.relOf(w, chars[i].id, chars[k].id);
     if (r) rels.push({ a: chars[i], b: chars[k], r });
@@ -907,7 +919,11 @@ function charLifeHTML(w, c) {
       <p class="cash-line">${I.cash}<span>${esc(fmtCash(w, cashOf(w, c.id)))}</span></p>
       ${secret && !secret.known && !dead ? `<p class="muted">${I.lock} They're keeping a secret. They might tell you once they trust you (about +${secret.trust}%).</p>` : ''}
     </section>
-    ${drift.length ? `<section class="life-card"><h3>How they've changed</h3>${[...drift].reverse().map((d) => `<p class="drift-row"><span>${esc(d.text)}</span><small class="muted">${timeAgo(d.at)}</small></p>`).join('')}</section>` : ''}
+    <section class="life-card">
+      <div class="sec-head"><h3>How they've changed</h3><button class="btn ghost sm" data-act="drift-add" data-id="${c.id}">${I.plus}<span>Add</span></button></div>
+      ${drift.length ? drift.map((d, i) => [d, i]).reverse().map(([d, i]) => `<p class="drift-row"><span>${esc(d.text)}</span><small class="muted">${d.mine ? 'you · ' : ''}${timeAgo(d.at)}</small><button class="chip-x" data-act="drift-del" data-id="${c.id}" data-i="${i}" title="Remove">×</button></p>`).join('')
+        : `<p class="muted">Nothing yet. Big moments change people now and then, or add a change yourself.</p>`}
+    </section>
     <section class="life-card">
       <div class="sec-head"><h3>Their relationships</h3><button class="btn ghost sm" data-act="edit-rel" data-a="${c.id}">${I.plus}<span>Add</span></button></div>
       ${others.length ? others.map(({ other, rel }) => `<div class="web-row">
@@ -948,6 +964,38 @@ ACTIONS['meddle'] = (el) => {
     button: mode === 'bond' ? 'Bring them together' : 'Stir it up',
     run: (how) => runLife(`${a.name} and ${b.name}…`, () => Society.meddle(w.id, a.id, b.id, mode, how)),
   });
+};
+
+// Writing how someone has changed yourself, instead of waiting for their life to do it.
+ACTIONS['drift-add'] = (el) => {
+  const w = curWorld(), c = getChar(el.dataset.id);
+  if (!c) return;
+  const run = (text) => {
+    if (!text) { S.howRun = run; return toast('Write how they have changed.', 'error'); } // the box stays open
+    closeModal();
+    Undo.mark(w, 'the change you added');
+    Society.addDrift(w, c.id, text, true);
+    Store.save();
+    refreshWorld();
+  };
+  howModal({
+    title: `How ${c.name} has changed`,
+    ask: `What's different about ${c.name.split(' ')[0]} now?`,
+    example: 'Since the fire she trusts nobody and keeps a bag packed by the door',
+    hint: 'Everyone in this world sees them this way from now on, and they act like it.',
+    button: 'Add',
+    max: 300,
+    run,
+  });
+};
+
+ACTIONS['drift-del'] = (el) => {
+  const w = curWorld(), list = w.drift[el.dataset.id], i = +el.dataset.i;
+  if (!list?.[i]) return;
+  Undo.mark(w, 'removing that change');
+  list.splice(i, 1);
+  Store.save();
+  refreshWorld();
 };
 
 ACTIONS['goal-nudge'] = (el) => {

@@ -19,6 +19,7 @@ function exportWorld(w) {
     npcs: w.npcs.map(({ name, handle, avatar, color, followers, following }) => ({ name, handle, avatar, color, followers, following })),
     characterRefs: [...w.characterIds],
     charRoles: Object.fromEntries(w.characterIds.filter((id) => charRole(w, id)).map((id) => [id, charRole(w, id)])), // by ref
+    charEdits: Object.fromEntries(w.characterIds.filter((id) => w.charEdits?.[id]).map((id) => [id, w.charEdits[id]])), // by ref
     characterHandles: w.characterIds.map((id) => getChar(id)?.handle || null), // same order as characterRefs
   };
 }
@@ -57,7 +58,7 @@ ACTIONS['world-export'] = (el) => {
 ACTIONS['world-save'] = (el) => {
   const w = getWorld(el.dataset.id);
   if (!w) return toast('Save the world first.', 'error');
-  const chars = w.characterIds.map(getChar).filter(Boolean);
+  const chars = w.characterIds.map(baseChar).filter(Boolean); // their own profiles; this world's edits are in the world
   const world = JSON.parse(JSON.stringify(w)); // a snapshot of everything in it
   savePack(`${slug(w.name)}.save.squawk.json`, { kind: 'save', world, characters: chars.map(exportCharacter) }, 'Worlds');
 };
@@ -99,6 +100,7 @@ function importSave(raw, refMap, stats) {
   for (const k of ['wallets', 'whereabouts', 'charRels', 'arcs', 'drift', 'memories', 'dead']) if (k in w && !isObj(w[k])) delete w[k];
   for (const k of ['drift', 'memories']) if (w[k]) for (const id of Object.keys(w[k])) if (!Array.isArray(w[k][id])) delete w[k][id];
   if (w.charRoles) for (const id of Object.keys(w.charRoles)) w.charRoles[id] = cleanStr(w.charRoles[id], 1000);
+  w.charEdits = Object.fromEntries(Object.entries(isObj(w.charEdits) ? w.charEdits : {}).map(([id, e]) => [id, cleanEdits(e)]).filter(([, e]) => e));
   if (w.relationships) for (const [k, r] of Object.entries(w.relationships)) if (!isObj(r) || typeof r.name !== 'string') delete w.relationships[k];
   for (const p of w.places || []) if (!Array.isArray(p.regulars)) p.regulars = [];
   for (const g of w.groups || []) { if (!Array.isArray(g.memberIds)) g.memberIds = []; g.messages = Array.isArray(g.messages) ? g.messages.filter(isObj) : []; }
@@ -127,6 +129,20 @@ function importSave(raw, refMap, stats) {
 }
 
 // ---------- import ----------
+
+// A character's edits in one world (w.charEdits), with only what a character may have, cleaned.
+function cleanEdits(raw) {
+  if (!isObj(raw)) return null;
+  const e = {};
+  for (const [k, max] of [['name', 50], ['bio', 200], ['personality', 4000], ['style', 600], ['examples', 2000]]) if (typeof raw[k] === 'string') e[k] = cleanStr(raw[k], max);
+  if (typeof e.name === 'string' && !e.name.trim()) delete e.name;
+  if ('avatar' in raw) e.avatar = cleanImg(raw.avatar, true);
+  if ('banner' in raw) e.banner = cleanImg(raw.banner);
+  if ('color' in raw) e.color = cleanColor(raw.color);
+  for (const k of ['followers', 'following']) if (k in raw) e[k] = cleanNum(raw[k], 0, 2e9, 0);
+  if ('verified' in raw) e.verified = raw.verified === true;
+  return Object.keys(e).length ? e : null;
+}
 
 const cleanStr = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 const cleanNum = (v, lo, hi, dflt) => (Number.isFinite(+v) ? clamp(Math.round(+v), lo, hi) : dflt);
@@ -201,6 +217,7 @@ function importWorld(raw, refMap, stats) {
   const refs = Array.isArray(raw.characterRefs) ? raw.characterRefs.slice(0, 200) : [];
   const handles = Array.isArray(raw.characterHandles) ? raw.characterHandles : [];
   const roles = raw.charRoles && typeof raw.charRoles === 'object' ? raw.charRoles : {};
+  const edits = isObj(raw.charEdits) ? raw.charEdits : {};
   for (let i = 0; i < Math.max(refs.length, handles.length); i++) {
     const h = typeof handles[i] === 'string' ? handles[i].toLowerCase() : '';
     const id = refMap.get(refs[i]) || (h && Store.data.characters.find((x) => x.handle.toLowerCase() === h)?.id);
@@ -208,6 +225,8 @@ function importWorld(raw, refMap, stats) {
     ids.add(id);
     const role = typeof refs[i] === 'string' && Object.hasOwn(roles, refs[i]) ? cleanStr(roles[refs[i]], 1000).trim() : '';
     if (role) w.charRoles[id] = role;
+    const e = typeof refs[i] === 'string' && Object.hasOwn(edits, refs[i]) ? cleanEdits(edits[refs[i]]) : null;
+    if (e) w.charEdits[id] = e;
   }
   w.characterIds = [...ids];
   Store.data.worlds.push(w);

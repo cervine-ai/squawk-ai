@@ -429,7 +429,7 @@ const Engine = (() => {
 
   // Everyone the player is with in an event: the lead character first, then anyone who came along.
   const inCast = (ev, id) => ev.charId === id || (ev.withIds || []).includes(id);
-  const castOf = (w, ev) => [ev.charId, ...(ev.withIds || [])].map(getChar).filter((c) => c && w.characterIds.includes(c.id));
+  const castOf = (w, ev) => [ev.charId, ...(ev.withIds || [])].map((id) => getChar(id, w)).filter((c) => c && w.characterIds.includes(c.id));
   const names = (cast) => cast.length < 2 ? cast[0]?.name || '' : `${cast.slice(0, -1).map((c) => c.name).join(', ')} and ${cast.at(-1).name}`;
 
   function personInScene(w, c) {

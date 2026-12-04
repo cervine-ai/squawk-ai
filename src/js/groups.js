@@ -4,7 +4,7 @@
 
 const Groups = (() => {
   const handleKey = (h) => String(h || '').replace(/^@/, '').trim().toLowerCase();
-  const membersOf = (w, g) => g.memberIds.map(getChar).filter((c) => c && w.characterIds.includes(c.id) && c.id !== w.playAs && !isDead(w, c.id));
+  const membersOf = (w, g) => g.memberIds.map((id) => getChar(id, w)).filter((c) => c && w.characterIds.includes(c.id) && c.id !== w.playAs && !isDead(w, c.id));
   const groupById = (w, id) => w.groups.find((g) => g.id === id) || null;
   const roomById = (w, id) => w.rooms.find((r) => r.id === id) || null;
   const isMine = (w, m) => m.from === meId(w);
@@ -102,7 +102,7 @@ const Groups = (() => {
 
   const ROOM_ROUNDS = 8;
   const liveRooms = (w) => w.rooms.filter((r) => r.live && Date.now() - r.createdAt < 30 * 60_000 && roomPeople(w, r).length >= 2);
-  const roomPeople = (w, r) => r.memberIds.map(getChar).filter((c) => c && w.characterIds.includes(c.id) && c.id !== w.playAs && !isDead(w, c.id));
+  const roomPeople = (w, r) => r.memberIds.map((id) => getChar(id, w)).filter((c) => c && w.characterIds.includes(c.id) && c.id !== w.playAs && !isDead(w, c.id));
 
   function openRoom(w, topic, memberIds, hostId = null) {
     const r = { id: uid(), topic: String(topic).trim().slice(0, 120), hostId: hostId || memberIds[0], memberIds: [...new Set(memberIds)].slice(0, 5), lines: [], live: true, rounds: 0, spoke: false, createdAt: Date.now() };

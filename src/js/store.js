@@ -72,6 +72,7 @@ function newWorld(fields = {}) {
     meLabels: true, notificationsBy: {}, // 'user' = whoever you play (see relabelMe)
     relationships: {}, autoDm: {}, dms: {}, events: [], aiSinceUser: 0, bonds: {}, log: [], banner: null, icon: null, stories: [],
     charRoles: {}, // character id -> who they are in this world (a setting, edited in World settings)
+    charEdits: {}, // character id -> { field: value }: edits made to them from inside this world (see getChar)
     ...newLife(),
     ...newSociety(),
     ...fields,
@@ -108,7 +109,7 @@ function newSociety() {
 const WORLD_STATE_KEYS = [
   'squawks', 'notifications', 'lastOpened', 'dms', 'events', 'relationships', 'autoDm', 'aiSinceUser', 'bonds', 'log',
   'stats', 'achievements', 'worldAchievements', 'counters', 'blocked', 'fame', 'pendingCard', 'news', 'lastNewsAt', 'activityLog',
-  'charStats', 'notificationsBy', 'stories', ...Object.keys(newSociety()),
+  'charStats', 'notificationsBy', 'stories', 'charEdits', ...Object.keys(newSociety()),
 ];
 
 function seedData() {
@@ -199,6 +200,7 @@ function migrate(d) {
     w.npcs ??= [];
     w.relationships ??= {};
     w.charRoles ??= {};
+    w.charEdits ??= {};
     // Before 1.19 a relationship was keyed by the character alone and belonged to whoever you
     // played at the time. Key it by the pair, like DMs.
     for (const k of Object.keys(w.relationships)) {
@@ -274,19 +276,31 @@ function migrate(d) {
 
 // ---------- lookups ----------
 
-const getChar = (id) => Store.data.characters.find((c) => c.id === id);
 const getWorld = (id) => Store.data.worlds.find((w) => w.id === id);
+// A character as they are everywhere: their own profile, edited from Main menu → Characters.
+const baseChar = (id) => Store.data.characters.find((c) => c.id === id);
+// What can be changed about a character in one world only (the handle is the same everywhere).
+const WORLD_CHAR_KEYS = ['name', 'avatar', 'banner', 'color', 'bio', 'followers', 'following', 'verified', 'personality', 'style', 'examples'];
+// The world on screen, if any: characters look the way they are there.
+const lensWorld = () => (typeof S !== 'undefined' && S.route?.worldId ? getWorld(S.route.worldId) : null);
+// A character as they are in world w: their own profile with the edits made in that world on top.
+// w defaults to the world on screen; pass it when working on a world you may not be looking at.
+// The result is a copy when that world has edits, so change characters through baseChar.
+function getChar(id, w = lensWorld()) {
+  const c = baseChar(id), e = c && w?.charEdits?.[id];
+  return e ? { ...c, ...e } : c;
+}
 const getProvider = (id) => Store.data.providers.find((p) => p.id === id);
 const activeProvider = () => getProvider(Store.data.activeProviderId) || null;
 const canSeeImages = () => Boolean(activeProvider()?.vision);
 // The characters living in a world, besides the one you play. allChars also has the dead.
-const allChars = (w) => w.characterIds.filter((id) => id !== w.playAs).map(getChar).filter(Boolean);
+const allChars = (w) => w.characterIds.filter((id) => id !== w.playAs).map((id) => getChar(id, w)).filter(Boolean);
 const isDead = (w, id) => Boolean(w.dead?.[id]);
 const worldChars = (w) => allChars(w).filter((c) => !isDead(w, c.id));
 const worldNpcs = (w) => (w.npcEnabled ? w.npcs : []);
 const worldActors = (w) => [...worldChars(w), ...worldNpcs(w)];
 // A character or NPC of this world, by id.
-const getActor = (w, id) => (w.characterIds.includes(id) && getChar(id)) || w.npcs.find((n) => n.id === id) || getChar(id) || null;
+const getActor = (w, id) => (w.characterIds.includes(id) && getChar(id, w)) || w.npcs.find((n) => n.id === id) || getChar(id, w) || null;
 const findSq = (w, id) => w.squawks.find((s) => s.id === id);
 const childrenOf = (w, id) => w.squawks.filter((s) => s.parentId === id).sort((a, b) => a.createdAt - b.createdAt);
 const replyCount = (w, id) => w.squawks.reduce((n, s) => n + (s.parentId === id ? 1 : 0), 0);
@@ -632,19 +646,21 @@ function setPlayAs(w, charId) {
   if (Store.data.worlds.includes(w)) Undo.clear(w); // undoing past the switch would switch you back (a draft changes nothing yet)
   switchIdentity(w, w.playAs, charId);
   if (w.playAs) {
-    const old = getChar(w.playAs);
-    if (old) old.followers = w.user.followers; // followers earned while playing them stay with them
+    // Followers earned while playing them stay with them: in this world if their followers were edited here.
+    const e = w.charEdits?.[w.playAs];
+    if (e && 'followers' in e) e.followers = w.user.followers;
+    else if (baseChar(w.playAs)) baseChar(w.playAs).followers = w.user.followers;
   } else {
     w.selfUser = { ...w.user };
   }
   w.playAs = charId;
-  w.user = charId ? playAsIdentity(getChar(charId), undefined, charRole(w, charId)) : { ...(w.selfUser || w.user), persona: '', verified: false };
+  w.user = charId ? playAsIdentity(getChar(charId, w), undefined, charRole(w, charId)) : { ...(w.selfUser || w.user), persona: '', verified: false };
 }
 
 // Keep the copied identity up to date if the character was edited.
 function syncPlayAs(w) {
   if (!w.playAs) return;
-  const c = getChar(w.playAs);
+  const c = getChar(w.playAs, w);
   if (!c || !w.characterIds.includes(w.playAs)) { setPlayAs(w, null); return; }
   w.user = playAsIdentity(c, w.user.followers, charRole(w, c.id));
 }

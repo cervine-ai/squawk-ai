@@ -247,7 +247,7 @@ function worldEditHTML() {
       ${d.characterIds.length ? `
       <h3 class="sub-h">Who they are in this world</h3>
       <p class="muted">Characters can live in several worlds. Say who each one is here (their job, standing, powers, history in this place) so they fit in. It counts on top of their own profile, and wins where the two differ.</p>
-      <div class="role-list">${d.characterIds.map(getChar).filter(Boolean).map((c) => `<div class="role-row">
+      <div class="role-list">${d.characterIds.map(baseChar).filter(Boolean).map((c) => `<div class="role-row">
         ${avatarHTML(c, 36)}
         <div class="role-main">
           ${field(`${esc(c.name)} in ${esc(d.name.trim() || 'this world')}`, `charRoles.${c.id}`, { type: 'textarea', rows: 2, max: 1000, placeholder: 'e.g. Runs the night market and owes the mayor a favor.' })}
@@ -405,7 +405,7 @@ const dangerWorld = () => getWorld(S.route.worldId);
 function dangerZoneHTML() {
   const w = dangerWorld();
   if (!w) return '';
-  const people = w.characterIds.map(getChar).filter(Boolean); // the one you play too
+  const people = w.characterIds.map((id) => getChar(id, w)).filter(Boolean); // the one you play too
   const rows = people.map((c) => {
     const d = w.dead[c.id];
     return `<div class="dz-person ${d ? 'dead' : ''}">${avatarHTML(c, 36)}
@@ -500,10 +500,16 @@ ACTIONS['clear-timeline'] = async () => {
 // ---------- character editor ----------
 
 ACTIONS['new-char'] = () => { S.draft = newCharacter(); go({ screen: 'charEdit', isNew: true, back: S.route }); };
+// From inside a world, the editor changes who they are in that world only (w.charEdits); from
+// Main menu → Characters, it changes their own profile, which every world starts from.
 ACTIONS['edit-char'] = (el) => {
-  S.draft = structuredClone(getChar(el.dataset.id));
-  go({ screen: 'charEdit', back: S.route.screen === 'world' ? S.route : { screen: 'menu', tab: 'characters' } });
+  const w = S.route.screen === 'world' ? curWorld() : null;
+  S.draft = structuredClone(getChar(el.dataset.id, w));
+  go(w ? { screen: 'charEdit', worldId: w.id, back: S.route } : { screen: 'charEdit', back: { screen: 'menu', tab: 'characters' } });
 };
+
+// The world the character editor is editing them in, if any.
+const charEditWorld = () => (S.route.screen === 'charEdit' && S.route.worldId ? getWorld(S.route.worldId) : null);
 
 // Undo in the character editor: every change to the draft, typed or from a button, can be taken
 // back one step at a time. `last` is the draft as of the latest step; a run of typing in one box
@@ -557,13 +563,21 @@ ACTIONS['char-undo'] = () => {
 function charEditHTML() {
   const d = S.draft;
   CharUndo.step(); // whatever a button just changed is one step
-  const used = Store.data.worlds.filter((w) => w.characterIds.includes(d.id)).map((w) => w.name);
+  const inW = charEditWorld();
+  const used = Store.data.worlds.filter((w) => w.characterIds.includes(d.id)).map((w) => `${w.name}${w.charEdits?.[d.id] ? ' (edited there)' : ''}`);
+  const handle = inW
+    ? `<label class="field"><span>Handle</span><input value="@${esc(d.handle)}" disabled><small>The same in every world.</small></label>`
+    : field('Handle', 'handle', { placeholder: 'captain_nova', max: 20, hint: 'Letters, numbers and _ only.' });
   const body = `
+    ${inW ? `<section class="card-sec in-world-note">
+      <p>${I.globe}<span>You're editing <b>${esc(baseChar(d.id)?.name || d.name)}</b> in <b>${esc(inW.name)}</b>. Changes apply in this world only; everywhere else they stay as they are. To change them in every world, edit them from Main menu → Characters.</span></p>
+      ${inW.charEdits?.[d.id] ? `<button class="btn ghost sm" data-act="char-world-reset">${I.refresh}<span>Use their own profile here</span></button>` : ''}
+    </section>` : ''}
     <section class="card-sec">
       <h2>Profile</h2>
       ${avatarPicker('avatar', d)}
       ${bannerPicker('banner', d)}
-      <div class="row2">${field('Display name', 'name', { placeholder: 'e.g. Captain Nova', max: 50 })}${field('Handle', 'handle', { placeholder: 'captain_nova', max: 20, hint: 'Letters, numbers and _ only.' })}</div>
+      <div class="row2">${field('Display name', 'name', { placeholder: 'e.g. Captain Nova', max: 50 })}${handle}</div>
       ${field('Bio', 'bio', { type: 'textarea', rows: 2, placeholder: 'Shown on their profile.', max: 200 })}
       ${aiFieldHTML('bio')}
       <div class="row2">${field('Followers', 'followers', { type: 'number' })}${field('Following', 'following', { type: 'number' })}</div>
@@ -583,26 +597,35 @@ function charEditHTML() {
         <small class="muted">Fills in only the empty boxes, based on what you've written.</small>
       </div>
     </section>
-    ${used.length ? `<p class="muted pad">In worlds: ${used.map(esc).join(', ')}</p>` : ''}`;
+    ${used.length && !inW ? `<p class="muted pad">In worlds: ${used.map(esc).join(', ')}</p>` : ''}`;
   const footer = `
-    ${S.route.isNew ? '' : `<button class="btn danger-ghost" data-act="delete-char">${I.trash}<span>Delete character</span></button>`}
+    ${S.route.isNew || inW ? '' : `<button class="btn danger-ghost" data-act="delete-char">${I.trash}<span>Delete character</span></button>`}
     <span class="grow"></span>
     <button class="btn ghost" data-act="editor-cancel">Cancel</button>
     <button class="btn primary" data-act="save-char">${S.route.isNew ? 'Create character' : 'Save'}</button>`;
   const undo = `<button class="btn ghost sm" data-act="char-undo" title="Undo your last change" ${CharUndo.stack.length ? '' : 'disabled'}>${I.undo}<span>Undo</span></button>`;
-  return editorShell(S.route.isNew ? 'New character' : 'Edit character', body, footer, undo);
+  return editorShell(S.route.isNew ? 'New character' : inW ? `Edit character in ${esc(inW.name)}` : 'Edit character', body, footer, undo);
 }
 
 ACTIONS['save-char'] = () => {
-  const d = S.draft;
+  const d = S.draft, inW = charEditWorld(), base = baseChar(d.id);
   d.name = d.name.trim();
-  d.handle = cleanHandle(d.handle) || handleFromName(d.name);
   if (!d.name) return toast('Give your character a name.', 'error');
-  if (Store.data.characters.some((c) => c.id !== d.id && c.handle.toLowerCase() === d.handle.toLowerCase())) return toast(`@${d.handle} is taken by another character.`, 'error');
   d.followers = clamp(parseInt(d.followers, 10) || 0, 0, 2e9);
   d.following = clamp(parseInt(d.following, 10) || 0, 0, 2e9);
-  const existing = getChar(d.id);
-  if (existing) Object.assign(existing, d); else Store.data.characters.push(d);
+  if (inW && base) {
+    // Only what differs from their own profile is kept, so the rest still follows it.
+    const edits = Object.fromEntries(WORLD_CHAR_KEYS.filter((k) => JSON.stringify(d[k] ?? null) !== JSON.stringify(base[k] ?? null)).map((k) => [k, d[k]]));
+    if (Object.keys(edits).length) inW.charEdits[d.id] = edits; else delete inW.charEdits[d.id];
+    Undo.clear(inW); // undo would also take back these edits
+    syncPlayAs(inW);
+    Store.save();
+    toast(`${d.name} saved, in ${inW.name} only`, 'ok');
+    return leaveEditor();
+  }
+  d.handle = cleanHandle(d.handle) || handleFromName(d.name);
+  if (Store.data.characters.some((c) => c.id !== d.id && c.handle.toLowerCase() === d.handle.toLowerCase())) return toast(`@${d.handle} is taken by another character.`, 'error');
+  if (base) Object.assign(base, d); else Store.data.characters.push(d);
   Store.save();
   toast(S.route.isNew ? 'Character created' : 'Character saved', 'ok');
   const parent = S.route.parentDraft;
@@ -610,8 +633,20 @@ ACTIONS['save-char'] = () => {
   leaveEditor();
 };
 
+ACTIONS['char-world-reset'] = async () => {
+  const w = charEditWorld(), c = baseChar(S.draft.id);
+  if (!w || !c || !(await confirmBox(`Drop the changes made to ${c.name} in ${w.name}? They'll be the same as everywhere else.`, { okText: 'Use their own profile' }))) return;
+  delete w.charEdits[c.id];
+  Undo.clear(w);
+  syncPlayAs(w);
+  Store.save();
+  S.draft = structuredClone(c);
+  toast(`${c.name} is their usual self in ${w.name}`, 'ok');
+  render();
+};
+
 ACTIONS['delete-char'] = async () => {
-  const c = getChar(S.draft.id);
+  const c = baseChar(S.draft.id);
   if (!c || !(await confirmBox(`Delete ${c.name}? They'll be removed from every world; their old squawks will show as “Deleted character”.`))) return;
   deleteCharacter(c.id);
   S.draft = null;
@@ -963,7 +998,7 @@ ACTIONS['gen-role'] = async (el) => {
   try {
     const text = await Engine.characterField(
       seedText([['Name', c.name], ['Bio', c.bio], ['Personality', c.personality], ['Writing style', c.style]]),
-      `${d.name || 'unnamed world'}: ${d.description || ''}${d.rules?.trim() ? `\nWorld rules:\n${d.rules.trim()}` : ''}${d.characterIds.length > 1 ? `\nOthers here: ${d.characterIds.filter((id) => id !== c.id).map(getChar).filter(Boolean).map((o) => `${o.name}${d.charRoles?.[o.id] ? ` (${d.charRoles[o.id].slice(0, 120)})` : ''}`).join(', ')}` : ''}`,
+      `${d.name || 'unnamed world'}: ${d.description || ''}${d.rules?.trim() ? `\nWorld rules:\n${d.rules.trim()}` : ''}${d.characterIds.length > 1 ? `\nOthers here: ${d.characterIds.filter((id) => id !== c.id).map(baseChar).filter(Boolean).map((o) => `${o.name}${d.charRoles?.[o.id] ? ` (${d.charRoles[o.id].slice(0, 120)})` : ''}`).join(', ')}` : ''}`,
       'role', current,
     );
     if (S.draft !== d) return; // left the editor meanwhile
@@ -1015,7 +1050,7 @@ function playAsChooserHTML(w, act, selected = w.playAs || null) {
       ${avatarHTML(who, 44)}<span><b>${esc(who.name)}</b><small>${esc(sub)}</small></span>
     </button>`;
   const real = getWorld(w.id) || w; // a draft has no record of who died
-  const chars = w.characterIds.map(getChar).filter((c) => c && !isDead(real, c.id));
+  const chars = w.characterIds.map((id) => getChar(id, real)).filter((c) => c && !isDead(real, c.id));
   return `<div class="play-grid">
     ${card(null, self, 'Yourself · @' + (self.handle || 'you'))}
     ${chars.map((c) => card(c.id, c, '@' + c.handle)).join('')}

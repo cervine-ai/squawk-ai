@@ -52,7 +52,7 @@ function drawRelModal() {
   const a = relPerson(w, d.a), b = d.b && getChar(d.b);
   const set = b && w.relationships[dmKey(d.a, d.b)];
   const title = !b ? `${a.name}'s relationship with…` : yours ? `Relationship with ${b.name}` : `${a.name} & ${b.name}`;
-  const others = w.characterIds.filter((id) => id !== d.a).map(getChar).filter(Boolean);
+  const others = w.characterIds.filter((id) => id !== d.a).map((id) => getChar(id, w)).filter(Boolean);
   const body = !b ? `
       <p class="muted">Who with?</p>
       <div class="rel-who">${others.map((o) => `<button class="rel-who-btn" data-act="rel-with" data-id="${o.id}">${avatarHTML(o, 32)}<span><b>${esc(o.name)}</b>${o.id === w.playAs ? '<small class="muted">you</small>' : Society.relOf(w, d.a, o.id) ? `<small class="muted">${esc(relLabel(Society.relOf(w, d.a, o.id).kind))}</small>` : ''}</span></button>`).join('') || '<p class="muted">There is nobody else in this world.</p>'}</div>`

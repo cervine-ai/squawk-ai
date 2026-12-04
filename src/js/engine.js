@@ -620,12 +620,15 @@ ${ev.premise}
   }
 
   // Close an event: summarise it into the character's memory; they may squawk about it.
-  function endEvent(worldId, eventId) {
+  // summed: called once the event is over (its summary written, or it couldn't be), before the
+  // reactions and squawks that follow it.
+  function endEvent(worldId, eventId, summed = () => {}) {
     const w = getWorld(worldId), ev = w?.events.find((e) => e.id === eventId), c = ev && getChar(ev.charId);
-    if (!ev || (ev.charId && !c)) return Promise.resolve();
-    if (!ev.turns.some((t) => t.role === 'user')) {
+    if (!ev || (ev.charId && !c)) { summed(); return Promise.resolve(); }
+    if (!ev.turns.some((t) => t.role === 'user') && !ev.ended) {
       w.events = w.events.filter((e) => e.id !== eventId); // nothing happened; don't keep it
       Store.save();
+      summed();
       return Promise.resolve();
     }
     ev.busy = true;
@@ -645,6 +648,7 @@ ${ev.premise}
         ev.busy = false;
         Store.save();
         emit('event', { worldId, eventId });
+        summed();
       }
       if (!ev.done) return;
       for (const p of castOf(w, ev)) Society.remember(w, p.id, ev.summary, ev.quest ? 'quest' : 'event');
@@ -663,6 +667,17 @@ ${ev.premise}
       }
       if (c && Math.random() < 0.6 && !isDead(w, c.id)) await genPost(worldId, c.id, `Something just happened between you and @${w.user.handle} in person: ${ev.summary} You might squawk about it — openly or vaguely — or about how you feel now.`);
     });
+  }
+
+  // An event or quest you haven't finished, gone as if it never happened (deaths in it too).
+  function deleteEvent(worldId, eventId) {
+    const w = getWorld(worldId), ev = w?.events.find((e) => e.id === eventId);
+    if (!ev || ev.done || ev.busy) return false;
+    ev.turns.forEach((_, i) => Society.undoDeathsFrom(w, `${ev.id}:${i}`));
+    w.events = w.events.filter((e) => e !== ev);
+    Store.save();
+    emit('event', { worldId, eventId });
+    return true;
   }
 
   // Asks how a quest turned out and what it did to the player and their companion (JSON).
@@ -1018,7 +1033,7 @@ ${ev.premise}
     json, enqueue, withTyping, post, overnight, characterCard, relationshipBlock, userActivity,
     onUserSquawk, tick, wake, regenerate, test, typingIn,
     replyToDm, startDm, sendDm, watchEvent, describeRelationship, systemPrompt, raw,
-    startEvent, addToEvent, actInEvent, endEvent, inCast, castOf, regenEventTurn, ensureNpcs, react,
+    startEvent, addToEvent, actInEvent, endEvent, deleteEvent, inCast, castOf, regenEventTurn, ensureNpcs, react,
     genStory, commentOnStory, generateCharacter, characterField, generateWorld,
     idle: () => pending === 0,
   };

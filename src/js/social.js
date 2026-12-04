@@ -322,7 +322,8 @@ function drawEventSetup() {
         ${open.length ? `<div class="ev-continue"><span class="muted">Unfinished</span>${open.map((e) => {
           const cast = Engine.castOf(w, e);
           const c = cast[0] || (e.charId ? author(w, e.charId) : author(w, 'user'));
-          return `<button class="ev-cont" data-act="view-event" data-id="${e.id}">${avatarHTML(c, 28)}<span>${cast.length || e.charId ? `Continue with <b>${esc(castNames(cast) || c.name)}</b>` : 'Continue <b>on your own</b>'}</span><span class="muted">${timeAgo(e.createdAt)}</span></button>`;
+          return `<div class="ev-cont-row"><button class="ev-cont" data-act="view-event" data-id="${e.id}">${avatarHTML(c, 28)}<span>${cast.length || e.charId ? `Continue with <b>${esc(castNames(cast) || c.name)}</b>` : 'Continue <b>on your own</b>'}</span><span class="muted">${timeAgo(e.createdAt)}</span></button>
+            <button class="icon-btn ev-del" data-act="event-delete" data-id="${e.id}" title="Delete this event" ${e.busy ? 'disabled' : ''}>${I.trash}</button></div>`;
         }).join('')}</div>` : ''}
         <h3>Who with? <small class="muted">Pick one or more, or go alone</small></h3>
         <div class="ev-who-row">
@@ -411,6 +412,7 @@ function eventHTML(w, ev) {
           : `<div><span class="eyebrow">${ev.done ? 'Past event' : ev.premise ? 'Your scene' : 'Event'}</span><h2>${who ? `With ${esc(who)}` : 'On your own'}</h2></div>`}
         <span class="grow"></span>
         ${!ev.done && !failed && canAdd.length ? `<button class="icon-btn" data-act="ev-add" title="Bring someone along" ${ev.busy ? 'disabled' : ''}>${I.plus}</button>` : ''}
+        ${!ev.done && ev.turns.length ? `<button class="icon-btn ev-del" data-act="event-delete" data-id="${ev.id}" title="${ev.quest ? 'Delete this quest' : 'Delete this event'}" ${ev.busy ? 'disabled' : ''}>${I.trash}</button>` : ''}
         <button class="icon-btn" data-act="modal-close" title="Close (you can continue later)">${I.x}</button>
       </div>
       ${S.evAdd === ev.id && !ev.done ? `<div class="ev-add-row"><span class="muted">Bring along:</span>${canAdd.map((x) => `<button class="ev-who" data-act="ev-add-who" data-id="${x.id}">${avatarHTML(x, 36)}<span>${esc(x.name.split(' ')[0])}</span></button>`).join('')}</div>` : ''}
@@ -524,6 +526,21 @@ ACTIONS['event-end'] = () => {
   Undo.mark(w, w.events.find((e) => e.id === id)?.quest ? 'ending the quest' : 'ending the event');
   Engine.endEvent(w.id, id).then(() => { if (S.eventId === id) drawEvent(); });
   drawEvent();
+};
+
+// Delete an event or quest you haven't finished: it's gone as if it never happened.
+ACTIONS['event-delete'] = async (el) => {
+  const w = curWorld(), ev = w.events.find((e) => e.id === el.dataset.id);
+  if (!ev || ev.done || ev.busy) return;
+  const what = ev.quest ? 'quest' : 'event';
+  const fromSetup = Boolean(el.closest('.ev-cont-row')); // the confirm box replaces the window it came from
+  const reopen = () => { if (fromSetup) { S.modalRedraw = drawEventSetup; drawEventSetup(); } else { S.eventId = ev.id; drawEvent(); } };
+  if (!(await confirmBox(`Delete this unfinished ${what}? It's gone as if it never happened: nobody remembers it, and anyone who died in it is alive again.`, { okText: `Delete ${what}` }))) return reopen();
+  Undo.mark(w, `deleting the ${what}`);
+  Engine.deleteEvent(w.id, ev.id);
+  toast(ev.quest ? 'Quest deleted' : 'Event deleted', 'ok');
+  if (fromSetup) reopen();
+  refreshWorld();
 };
 
 ACTIONS['event-retry'] = () => {

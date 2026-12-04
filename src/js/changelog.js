@@ -3,6 +3,10 @@
 // uses it as the release notes, and the app shows it once after updating.
 
 const CHANGELOG = [
+  { v: '1.23.0', date: '2026-12-05', title: 'Delete unfinished events', items: [
+    'Delete an event or quest you haven\'t finished: use the bin in its top bar, or next to it under Unfinished when you start a new event. It\'s gone as if it never happened, and anyone who died in it is alive again.',
+    'When the character you play dies in an event or quest, it ends right there: it wraps up, everyone in it remembers what happened, and then you see the "You died" screen.',
+  ] },
   { v: '1.22.0', date: '2026-12-05', title: 'Characters change world by world', items: [
     'Edit a character from inside a world (Edit character on their profile or a squawk) and the changes apply in that world only: a new bio, name, picture, personality or writing style there leaves them as they were everywhere else.',
     'What you don\'t change in a world still follows their own profile, which you edit from Main menu → Characters. That list says which worlds have their own version of them.',

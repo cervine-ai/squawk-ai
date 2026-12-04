@@ -246,9 +246,20 @@ const Society = (() => {
     happen(w, `${c.name} died. ${w.dead[charId].cause}`);
     w.log.push({ id: uid(), createdAt: Date.now(), kind: 'death', label: you ? `You died as ${c.name}` : `${c.name} died`, text: w.dead[charId].cause, as: w.playAs || null, entries: [], followers: 0, read: false, quiet: true, deathOf: charId, from });
     if (you) {
-      for (const e of w.events) if (!e.done && !e.busy) e.ended = true; // what you were in the middle of is over
-      setPlayAs(w, null);
-      if (inWorld(w.id)) setTimeout(() => youDiedModal(w.id, charId), 400);
+      // What you were in the middle of is over. Events you died in (force: the Danger Zone, which
+      // asks the AI nothing) are wrapped up first, as you were; then you're yourself again.
+      const open = w.events.filter((e) => !e.done && !e.busy);
+      for (const e of open) e.ended = true;
+      const toEnd = force ? [] : open.filter((e) => e.turns.length);
+      let left = toEnd.length;
+      const after = () => {
+        if (--left > 0 || w.playAs !== charId || !isDead(w, charId)) return; // brought back meanwhile
+        setPlayAs(w, null);
+        Store.save();
+        if (inWorld(w.id)) { closeModal(); setTimeout(() => youDiedModal(w.id, charId), 400); }
+      };
+      if (toEnd.length) for (const e of toEnd) Engine.endEvent(w.id, e.id, after);
+      else { left = 1; after(); }
     }
     Store.save();
     if (!you) say(w, `${c.name} has died.`, 'error');

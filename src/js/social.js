@@ -298,8 +298,8 @@ ACTIONS['view-event'] = (el) => { S.eventId = el.dataset.id; drawEvent(); };
 function openEventSetup(charId) {
   const w = curWorld();
   if (!activeProvider()) return toast('Connect an AI first (Main menu → AI connections).', 'error');
-  if (!worldChars(w).length) return toast('This world has no characters to meet.', 'error');
-  S.evSetup = { charIds: charId ? [charId] : [], mode: 'ai', premise: '' }; // first picked leads the scene
+  // first picked leads the scene; solo: just you, with none of the characters
+  S.evSetup = { charIds: charId ? [charId] : [], solo: !charId && !worldChars(w).length, mode: 'ai', premise: '' };
   S.eventId = null;
   S.modalRedraw = drawEventSetup;
   drawEventSetup();
@@ -309,24 +309,25 @@ function drawEventSetup() {
   const w = curWorld();
   const st = S.evSetup;
   const open = w.events.filter((e) => !e.done && e.turns.length);
-  const chip = (id, label, inner) => `<button class="ev-who ${id ? st.charIds.includes(id) ? 'on' : '' : st.charIds.length ? '' : 'on'}" data-act="ev-who" data-id="${id || ''}">${inner}<span>${esc(label)}</span></button>`;
+  const chip = (id, label, inner) => `<button class="ev-who ${(id === 'solo' ? st.solo : id ? st.charIds.includes(id) : !st.solo && !st.charIds.length) ? 'on' : ''}" data-act="ev-who" data-id="${id || ''}">${inner}<span>${esc(label)}</span></button>`;
   const html = `
     <div class="event-setup">
       <div class="event-head">
         <div>${I.sparkle}</div>
-        <div><span class="eyebrow">New event</span><h2>Meet someone in person</h2></div>
+        <div><span class="eyebrow">New event</span><h2>${st.solo ? 'Head out on your own' : 'Meet someone in person'}</h2></div>
         <span class="grow"></span>
         <button class="icon-btn" data-act="modal-close" title="Close">${I.x}</button>
       </div>
       <div class="ev-setup-body">
         ${open.length ? `<div class="ev-continue"><span class="muted">Unfinished</span>${open.map((e) => {
           const cast = Engine.castOf(w, e);
-          const c = cast[0] || author(w, e.charId);
-          return `<button class="ev-cont" data-act="view-event" data-id="${e.id}">${avatarHTML(c, 28)}<span>Continue with <b>${esc(castNames(cast) || c.name)}</b></span><span class="muted">${timeAgo(e.createdAt)}</span></button>`;
+          const c = cast[0] || (e.charId ? author(w, e.charId) : author(w, 'user'));
+          return `<button class="ev-cont" data-act="view-event" data-id="${e.id}">${avatarHTML(c, 28)}<span>${cast.length || e.charId ? `Continue with <b>${esc(castNames(cast) || c.name)}</b>` : 'Continue <b>on your own</b>'}</span><span class="muted">${timeAgo(e.createdAt)}</span></button>`;
         }).join('')}</div>` : ''}
-        <h3>Who with? <small class="muted">Pick one or more</small></h3>
+        <h3>Who with? <small class="muted">Pick one or more, or go alone</small></h3>
         <div class="ev-who-row">
-          ${chip(null, 'Random', `<span class="ev-dice">?</span>`)}
+          ${chip('solo', 'Just me', `<span class="ev-dice ev-solo">${I.user}</span>`)}
+          ${worldChars(w).length ? chip(null, 'Random', `<span class="ev-dice">?</span>`) : ''}
           ${worldChars(w).map((c) => chip(c.id, c.name.split(' ')[0], avatarHTML(c, 48))).join('')}
         </div>
         <h3>How does it start?</h3>
@@ -334,7 +335,7 @@ function drawEventSetup() {
           <button class="ev-mode ${st.mode === 'ai' ? 'on' : ''}" data-act="ev-mode" data-mode="ai">${I.sparkle}<b>Surprise me</b><span>The AI builds a scene from what you've been doing lately.</span></button>
           <button class="ev-mode ${st.mode === 'own' ? 'on' : ''}" data-act="ev-mode" data-mode="own">${I.edit}<b>Write my own</b><span>Describe the scene and the AI plays it out.</span></button>
         </div>
-        ${st.mode === 'own' ? `<textarea id="ev-premise" rows="4" maxlength="2000" placeholder="Where are you, what's happening, what do you want to happen? e.g. I bump into Edgar at the midnight fish market and he's selling his poems for fries.">${esc(st.premise)}</textarea>` : ''}
+        ${st.mode === 'own' ? `<textarea id="ev-premise" rows="4" maxlength="2000" placeholder="${st.solo ? "Where are you, what's happening, what do you want to happen? e.g. I sneak into the old lighthouse at night to see what's making the light flicker." : "Where are you, what's happening, what do you want to happen? e.g. I bump into Edgar at the midnight fish market and he's selling his poems for fries."}">${esc(st.premise)}</textarea>` : ''}
       </div>
       <div class="event-foot"><div class="event-btns"><button class="btn primary" data-act="ev-start">${I.sparkle}<span>Start event</span></button></div></div>
     </div>`;
@@ -348,8 +349,10 @@ function drawEventSetup() {
 }
 
 ACTIONS['ev-who'] = (el) => {
-  const ids = S.evSetup.charIds, id = el.dataset.id;
-  S.evSetup.charIds = !id ? [] : ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
+  const st = S.evSetup, id = el.dataset.id;
+  st.solo = id === 'solo';
+  st.charIds = !id || id === 'solo' ? [] : st.charIds.includes(id) ? st.charIds.filter((x) => x !== id) : [...st.charIds, id];
+  if (!st.solo && !st.charIds.length && !worldChars(curWorld()).length) st.solo = true; // nobody to pick at random
   drawEventSetup();
 };
 ACTIONS['ev-mode'] = (el) => { S.evSetup.mode = el.dataset.mode; drawEventSetup(); };
@@ -361,8 +364,8 @@ ACTIONS['ev-start'] = () => {
   if (st.mode === 'own' && !premise) return toast('Describe your scene first, or pick “Surprise me”.', 'error');
   userActed(w);
   Undo.mark(w, 'starting the event');
-  const [lead = null, ...withIds] = st.charIds;
-  const ev = Engine.startEvent(w.id, lead, { premise, withIds });
+  const [lead = null, ...withIds] = st.solo ? [] : st.charIds;
+  const ev = Engine.startEvent(w.id, lead, { premise, withIds, solo: st.solo });
   S.modalRedraw = null;
   S.eventId = ev.id;
   drawEvent();
@@ -371,9 +374,10 @@ ACTIONS['ev-start'] = () => {
 const castNames = (cast) => cast.length < 2 ? cast[0]?.name || '' : `${cast.slice(0, -1).map((c) => c.name).join(', ')} & ${cast.at(-1).name}`;
 
 function eventHTML(w, ev) {
-  const c = getChar(ev.charId) || author(w, ev.charId);
-  const cast = Engine.castOf(w, ev).length ? Engine.castOf(w, ev) : [c];
+  const lead = ev.charId && (getChar(ev.charId) || author(w, ev.charId)); // none: you went on your own
+  const cast = Engine.castOf(w, ev).length ? Engine.castOf(w, ev) : lead ? [lead] : [];
   const who = castNames(cast);
+  const faces = cast.length ? cast : [author(w, 'user')];
   const canAdd = worldChars(w).filter((x) => !Engine.inCast(ev, x.id) && !Life.blocked(w, x.id));
   const paras = (t) => t.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
   const failed = !ev.busy && !ev.turns.length;
@@ -401,10 +405,10 @@ function eventHTML(w, ev) {
   return `
     <div class="event">
       <div class="event-head">
-        <span class="ev-cast">${cast.slice(0, 4).map((p) => avatarHTML(p, cast.length > 1 ? 34 : 44)).join('')}</span>
+        <span class="ev-cast">${faces.slice(0, 4).map((p) => avatarHTML(p, faces.length > 1 ? 34 : 44)).join('')}</span>
         ${ev.quest
           ? `<div><span class="eyebrow">${ev.done ? `Quest · ${QUEST_OUTCOME[ev.outcome] || 'Over'}` : `Quest with ${esc(who)}`}</span><h2>${esc(ev.quest.title || 'Planning the quest…')}</h2></div>`
-          : `<div><span class="eyebrow">${ev.done ? 'Past event' : ev.premise ? 'Your scene' : 'Event'}</span><h2>With ${esc(who)}</h2></div>`}
+          : `<div><span class="eyebrow">${ev.done ? 'Past event' : ev.premise ? 'Your scene' : 'Event'}</span><h2>${who ? `With ${esc(who)}` : 'On your own'}</h2></div>`}
         <span class="grow"></span>
         ${!ev.done && !failed && canAdd.length ? `<button class="icon-btn" data-act="ev-add" title="Bring someone along" ${ev.busy ? 'disabled' : ''}>${I.plus}</button>` : ''}
         <button class="icon-btn" data-act="modal-close" title="Close (you can continue later)">${I.x}</button>
@@ -416,7 +420,7 @@ function eventHTML(w, ev) {
         ${log}
         ${ev.busy ? `<div class="ev-busy"><span class="dots"><i></i><i></i><i></i></span>${ev.turns.length ? (ev.summary || ev.ended ? 'Wrapping up…' : 'The story continues…') : ev.quest ? 'Planning the quest from your chat…' : 'Setting the scene…'}</div>` : ''}
         ${failed ? `<div class="ev-fail">The event couldn't start. Check your AI connection. <button class="btn light sm" data-act="event-retry">Try again</button></div>` : ''}
-        ${ev.done ? `<div class="ev-summary">${I.bookmarkFill}<div><b>${ev.quest ? `${QUEST_OUTCOME[ev.outcome] || 'Over'}. ` : ''}${esc(who)} will remember:</b> ${esc(ev.summary)}</div></div>` : ''}
+        ${ev.done ? `<div class="ev-summary">${I.bookmarkFill}<div><b>${ev.quest ? `${QUEST_OUTCOME[ev.outcome] || 'Over'}. ` : ''}${who ? `${esc(who)} will remember:` : 'What happened:'}</b> ${esc(ev.summary)}</div></div>` : ''}
       </div>
       ${ev.done ? '' : `
       <div class="event-foot">
@@ -526,7 +530,7 @@ ACTIONS['event-retry'] = () => {
   const w = curWorld();
   const old = w.events.find((e) => e.id === S.eventId);
   w.events = w.events.filter((e) => e !== old);
-  const ev = Engine.startEvent(w.id, old?.charId, { premise: old?.premise || '', quest: Boolean(old?.quest), withIds: old?.withIds || [] });
+  const ev = Engine.startEvent(w.id, old?.charId, { premise: old?.premise || '', quest: Boolean(old?.quest), withIds: old?.withIds || [], solo: Boolean(old && !old.charId) });
   S.eventId = ev.id;
   drawEvent();
 };

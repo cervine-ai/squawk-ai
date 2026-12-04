@@ -443,11 +443,12 @@ const Engine = (() => {
 
   function narratorSystem(w, cast, ev) {
     const u = w.user;
-    const who = names(cast);
+    const who = names(cast) || 'the people they meet';
     return [
       `You are the narrator of an interactive story set in the world "${w.name}". ${w.description || ''}`,
       w.rules?.trim() && `World rules:\n${w.rules.trim()}`,
       `The player is ${u.name} (@${u.handle})${u.bio ? ' — ' + u.bio : ''}.${u.persona ? ` They are playing this character, so treat them as ${u.name}: ${u.persona}` : ''} Address the player as "you". You control ${who} and everyone else, but never decide the player's actions, words or feelings beyond what they tell you.`,
+      !cast.length && `The player is on their own in this scene. Anyone they run into is a stranger, a passer-by or a local you make up; none of the characters below show up unless the player goes looking for them.\nThe characters of ${w.name}, who are elsewhere right now: ${worldChars(w).map((c) => `${c.name} (@${c.handle})`).join(', ') || 'none'}.`,
       cast.length > 1 && `With the player in this scene: ${who}. Give each of them their own voice, opinions and moments.`,
       ...cast.map((c) => personInScene(w, c)),
       Society.castBlock(w, cast),
@@ -460,15 +461,22 @@ const Engine = (() => {
     ].filter(Boolean).join('\n\n');
   }
 
+  // c: who leads the scene, or null when you're on your own (someone may have joined you since).
   function eventMessages(w, ev, c, mode) {
     const u = w.user;
-    const cast = castOf(w, ev).length ? castOf(w, ev) : [c];
-    const who = names(cast);
+    const cast = castOf(w, ev).length ? castOf(w, ev) : c ? [c] : [];
+    c ||= cast[0] || null;
+    const who = names(cast) || 'the world';
     const along = cast.length > 1 ? ` ${names(cast.slice(1))} ${cast.length > 2 ? 'come' : 'comes'} along too.` : '';
     const activity = userActivity(w, 10);
-    const dms = dmPeek(w, c.id).slice(ev.quest ? -16 : -8).map((m) => `- ${fromMe(w, m) ? u.name : c.name}: ${m.text}`).join('\n');
-    const mem = memories(w, c);
-    const opening = [
+    const dms = c && dmPeek(w, c.id).slice(ev.quest ? -16 : -8).map((m) => `- ${fromMe(w, m) ? u.name : c.name}: ${m.text}`).join('\n');
+    const mem = c && memories(w, c);
+    const opening = !ev.charId && !ev.quest ? [
+      activity ? `Recent things @${u.handle} did on Squawk (newest first):\n${activity}` : `@${u.handle} hasn't squawked much yet.`,
+      ev.premise
+        ? `The player wrote this setup for the scene. Follow it closely and don't contradict it:\n---\n${ev.premise}\n---\n\nWrite the opening of this scene, with the player on their own. 70–140 words, second person, present tense. End with a question asking the player what they do, phrased your own way.`
+        : `Write the opening of a scene away from Squawk, with the player on their own somewhere in ${w.name}: out and about, at home, at work, exploring. It can be sparked by something they did above, or by the world itself. 70–140 words, second person, present tense. End with a question asking the player what they do, phrased your own way.`,
+    ].filter(Boolean).join('\n\n') : [
       activity ? `Recent things @${u.handle} did on Squawk (newest first):\n${activity}` : `@${u.handle} hasn't squawked much yet.`,
       dms && `Recent private messages between ${c.name} and ${u.name}:\n${dms}`,
       mem && `Earlier in-person events between ${c.name} and the player:\n${mem}`,
@@ -496,7 +504,7 @@ ${ev.premise}
         ? `\n\n(Continue the quest in 50–120 words, showing how ${who} and the world react. End by asking what I do next. When the goal is clearly reached, finish with "(Quest complete)" instead; if it is clearly lost, finish with "(Quest failed)".)`
         : `\n\n(Continue the scene in 50–120 words, showing how ${who} and the world react. End by asking what I do next — or, if the scene has reached a natural ending, finish with "(The End)".)`;
     } else if (mode === 'summary') {
-      msgs.push({ role: 'user', content: `(Out of character: summarise what happened in this event in ONE sentence of at most 35 words, past tense, naming ${who} and ${u.name}. Output only the sentence.)` });
+      msgs.push({ role: 'user', content: `(Out of character: summarise what happened in this event in ONE sentence of at most 35 words, past tense, naming ${cast.length ? `${who} and ` : ''}${u.name}. Output only the sentence.)` });
     }
     return msgs;
   }
@@ -547,11 +555,12 @@ ${ev.premise}
   // quest: the AI turns the DM conversation with this character into a quest they go on together.
   // withIds: more characters who come along.
   // revive: the id of a dead character this quest is meant to bring back.
-  function startEvent(worldId, charId, { premise = '', quest = false, withIds = [], revive = null } = {}) {
+  // solo: you on your own, with none of the characters (they can still be brought along).
+  function startEvent(worldId, charId, { premise = '', quest = false, withIds = [], revive = null, solo = false } = {}) {
     const w = getWorld(worldId);
-    const c = charId ? getChar(charId) : eventPartner(w);
-    if (!c) return null;
-    const ev = { id: uid(), charId: c.id, withIds: [...new Set(withIds)].filter((id) => id !== c.id && getChar(id)), premise: premise.trim().slice(0, 2000), turns: [], summary: '', createdAt: Date.now(), done: false, ended: false, busy: true };
+    const c = solo ? null : charId ? getChar(charId) : eventPartner(w);
+    if (!c && !solo) return null;
+    const ev = { id: uid(), charId: c?.id || null, withIds: [...new Set(withIds)].filter((id) => id !== c.id && getChar(id)), premise: premise.trim().slice(0, 2000), turns: [], summary: '', createdAt: Date.now(), done: false, ended: false, busy: true };
     if (quest) { ev.quest = typeof quest === 'object' ? { title: quest.title || '', goal: quest.goal || '' } : { title: '', goal: '' }; ev.outcome = null; }
     if (revive) ev.revive = revive;
     w.events.push(ev);
@@ -559,7 +568,7 @@ ${ev.premise}
     enqueue(async () => {
       try {
         let text = await raw(eventMessages(w, ev, c, 'open'));
-        if (ev.quest && !ev.quest.title) text = takeQuestLine(ev, text, c);
+        if (ev.quest && !ev.quest.title && c) text = takeQuestLine(ev, text, c);
         ev.turns.push({ role: 'narrator', text: humanize(text) });
         watchEvent(w, ev, ev.turns.at(-1).text);
       } finally {
@@ -592,7 +601,7 @@ ${ev.premise}
 
   function actInEvent(worldId, eventId, text) {
     const w = getWorld(worldId), ev = w?.events.find((e) => e.id === eventId), c = ev && getChar(ev.charId);
-    if (!c || ev.busy) return;
+    if (!ev || ev.busy) return;
     ev.turns.push({ role: 'user', text });
     ev.busy = true;
     emit('event', { worldId, eventId });
@@ -613,7 +622,7 @@ ${ev.premise}
   // Close an event: summarise it into the character's memory; they may squawk about it.
   function endEvent(worldId, eventId) {
     const w = getWorld(worldId), ev = w?.events.find((e) => e.id === eventId), c = ev && getChar(ev.charId);
-    if (!c) return Promise.resolve();
+    if (!ev || (ev.charId && !c)) return Promise.resolve();
     if (!ev.turns.some((t) => t.role === 'user')) {
       w.events = w.events.filter((e) => e.id !== eventId); // nothing happened; don't keep it
       Store.save();
@@ -647,10 +656,12 @@ ${ev.premise}
           return { charId: p.id, feeling: r.feeling, status: str(r.status, 70), thought: str(r.thought, 220) };
         });
         Life.apply(w, res, { kind: 'quest', label, text: ev.summary, people, eventId: ev.id });
-      } else {
+      } else if (castOf(w, ev).length) {
         await react(worldId, { kind: 'event', eventId: ev.id, text: ev.summary, charIds: castOf(w, ev).map((p) => p.id) });
+      } else {
+        Life.apply(w, {}, { kind: 'event', label: 'A scene on your own', text: ev.summary, eventId: ev.id, inPerson: false }); // in the log
       }
-      if (Math.random() < 0.6 && !isDead(w, c.id)) await genPost(worldId, c.id, `Something just happened between you and @${w.user.handle} in person: ${ev.summary} You might squawk about it — openly or vaguely — or about how you feel now.`);
+      if (c && Math.random() < 0.6 && !isDead(w, c.id)) await genPost(worldId, c.id, `Something just happened between you and @${w.user.handle} in person: ${ev.summary} You might squawk about it — openly or vaguely — or about how you feel now.`);
     });
   }
 
@@ -842,7 +853,7 @@ ${ev.premise}
   function regenEventTurn(worldId, eventId) {
     const w = getWorld(worldId), ev = w?.events.find((e) => e.id === eventId), c = ev && getChar(ev.charId);
     const last = ev?.turns.at(-1);
-    if (!c || ev.busy || ev.done || last?.role !== 'narrator') return;
+    if (!ev || ev.busy || ev.done || last?.role !== 'narrator') return;
     ev.busy = true;
     emit('event', { worldId, eventId });
     enqueue(async () => {

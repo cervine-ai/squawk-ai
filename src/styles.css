@@ -1192,3 +1192,4 @@ input[type=date] { color-scheme: dark; color: var(--text); font: inherit; }
   .web-row:has(> .rel-kind) > .web-txt { flex: 1 1 calc(100% - 90px); }
   .web-row > .rel-kind { margin-left: auto; }
 }
+.ev-solo .ic { width: 24px; height: 24px; }

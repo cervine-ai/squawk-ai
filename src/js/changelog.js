@@ -3,6 +3,11 @@
 // uses it as the release notes, and the app shows it once after updating.
 
 const CHANGELOG = [
+  { v: '1.20.0', date: '2026-12-05', title: 'Events on your own', items: [
+    'Start an event with nobody: pick "Just me" when you start one. You head out on your own and meet strangers and locals the AI makes up, and none of the characters show up unless you bring them along with +.',
+    'Surprise me builds a scene for you alone; Write my own plays out the scene you describe. Scenes on your own go in the log.',
+    'Worlds without characters can have events now too.',
+  ] },
   { v: '1.19.0', date: '2026-12-05', title: 'Relationships between anyone', items: [
     'With character death on, the character you play can die too: in an event or on a quest, or when their health runs out. You go back to being yourself, and can try to bring them back.',
     'Deaths in what happens in person (events, quests, Life actions, favors, places) are spotted by a careful AI check that reads the story. Fainting, passing out or "dying of laughter" never counts; only a real death does. It never checks squawks, DMs, group chats or live rooms. Rewrite or regenerate a narration and whoever died in the old one is alive again.',

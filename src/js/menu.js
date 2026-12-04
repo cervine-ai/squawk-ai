@@ -244,6 +244,16 @@ function worldEditHTML() {
       <div class="sec-head"><h2>Characters in this world</h2><button class="btn ghost sm" data-act="new-char-from-world">${I.plus}<span>New character</span></button></div>
       <p class="muted">${d.characterIds.length} selected</p>
       <div class="pick-grid">${charGrid || '<div class="empty">No characters yet — create one.</div>'}</div>
+      ${d.characterIds.length ? `
+      <h3 class="sub-h">Who they are in this world</h3>
+      <p class="muted">Characters can live in several worlds. Say who each one is here (their job, standing, powers, history in this place) so they fit in. It counts on top of their own profile, and wins where the two differ.</p>
+      <div class="role-list">${d.characterIds.map(getChar).filter(Boolean).map((c) => `<div class="role-row">
+        ${avatarHTML(c, 36)}
+        <div class="role-main">
+          ${field(`${esc(c.name)} in ${esc(d.name.trim() || 'this world')}`, `charRoles.${c.id}`, { type: 'textarea', rows: 2, max: 1000, placeholder: 'e.g. Runs the night market and owes the mayor a favor.' })}
+          <button class="btn ghost sm" data-act="gen-role" data-id="${c.id}">${I.sparkle}<span>${isBlank(d.charRoles?.[c.id]) ? 'Generate with AI' : 'Rephrase with AI'}</span></button>
+        </div>
+      </div>`).join('')}</div>` : ''}
     </section>
 
     <section class="card-sec">
@@ -290,7 +300,7 @@ function worldEditHTML() {
     <section class="card-sec">
       <h2>Money, life and death</h2>
       ${field('Money is called', 'interaction.currency', { max: 24, placeholder: 'Cash', hint: 'Rename it to fit the world: Gold, Credits, Shells, Seeds… You and every character have some.' })}
-      ${checkbox('Character death', 'interaction.death', 'Characters can die, in their own lives as the days go by or on quests. The more chaos, the likelier. The one you play never dies.')}
+      ${checkbox('Character death', 'interaction.death', 'Characters can die, in their own lives as the days go by or on quests. The more chaos, the likelier. A character you play can die too, on a quest or when their health runs out: you go back to being yourself. Your own profile never dies.')}
       ${checkbox('Revives', 'interaction.revives', 'With death on: you can try to bring the dead back, in ways that fit this world (a ritual, a rare cure, a quest…) that cost money or a quest. Off: death is final.')}
     </section>
 
@@ -367,6 +377,7 @@ ACTIONS['save-world'] = () => {
     Undo.clear(w); // undo would also roll back these settings
     Object.assign(w, d);
     switchIdentity(w, wasPlaying, w.playAs); // the editor's play-as change, applied to the real world
+    syncPlayAs(w); // who they are in this world may have changed
     if (d.traits?.length) w.traitsAsked = true;
   } else {
     w = { ...d, squawks: [], notifications: [], dms: {}, events: [], log: [], bonds: {} };
@@ -844,6 +855,31 @@ ACTIONS['gen-field'] = async (el) => {
     if (S.draft !== d) return; // left the editor meanwhile
     S.genUndo = { draftId: d.id, field: key, before: { [key]: d[key] } };
     d[key] = text;
+    render();
+    toast(current ? 'Rephrased. Check it over, then save.' : 'Written. Check it over, then save.', 'ok');
+  } catch (err) {
+    toast(err.message, 'error');
+    el.disabled = false;
+    el.classList.remove('loading');
+  }
+};
+
+// World editor: who a character is in this world, written (or rephrased) by the AI.
+ACTIONS['gen-role'] = async (el) => {
+  const d = S.draft, c = getChar(el.dataset.id);
+  if (!c) return;
+  if (!activeProvider()) return toast('Connect an AI first (Main menu → AI connections).', 'error');
+  const current = String(d.charRoles?.[c.id] || '').trim();
+  el.disabled = true;
+  el.classList.add('loading');
+  try {
+    const text = await Engine.characterField(
+      seedText([['Name', c.name], ['Bio', c.bio], ['Personality', c.personality], ['Writing style', c.style]]),
+      `${d.name || 'unnamed world'}: ${d.description || ''}${d.rules?.trim() ? `\nWorld rules:\n${d.rules.trim()}` : ''}${d.characterIds.length > 1 ? `\nOthers here: ${d.characterIds.filter((id) => id !== c.id).map(getChar).filter(Boolean).map((o) => `${o.name}${d.charRoles?.[o.id] ? ` (${d.charRoles[o.id].slice(0, 120)})` : ''}`).join(', ')}` : ''}`,
+      'role', current,
+    );
+    if (S.draft !== d) return; // left the editor meanwhile
+    setPath(d, `charRoles.${c.id}`, text);
     render();
     toast(current ? 'Rephrased. Check it over, then save.' : 'Written. Check it over, then save.', 'ok');
   } catch (err) {

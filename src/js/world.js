@@ -434,6 +434,7 @@ function profileTopHTML(w, pid) {
     <div class="handle">@${esc(a.handle)}</div>
     ${dead ? `<p class="dead-line">${esc(w.dead[a.id].cause)}</p>` : isChar ? statusBarHTML(w, a) : ''}
     ${a.bio ? `<p class="profile-bio">${richText(a.bio)}</p>` : ''}
+    ${(isChar || (isUser && w.playAs)) && charRole(w, isUser ? w.playAs : a.id) ? `<p class="profile-role"><b>In ${esc(w.name)}:</b> ${esc(charRole(w, isUser ? w.playAs : a.id))}</p>` : ''}
     ${isUser ? profileLifeHTML(w) : isChar ? charStatsHTML(w, a.id) : ''}
     <div class="profile-meta muted">${I.calendar}<span>${joinedDate(isUser ? w.createdAt : a.createdAt)}</span></div>
     <div class="profile-counts"><span><b>${fmtCount(following)}</b> Following</span><span><b>${fmtCount(followers)}</b> Followers</span>${isUser || isChar ? `<span class="cash-text">${I.cash}<b>${esc(fmtCash(w, cashOf(w, isUser ? 'user' : a.id)))}</b></span>` : ''}</div>

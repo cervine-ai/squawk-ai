@@ -135,6 +135,7 @@ const Life = (() => {
       `## ${c.name} (@${c.handle})`,
       c.bio && `Bio: ${c.bio}`,
       c.personality && `Personality & background: ${c.personality}`,
+      charRole(w, c.id) && `In this world: ${charRole(w, c.id)}`,
       `Relationship with the player: ${rel ? `${rel.name}${rel.description ? ' - ' + rel.description : ''}` : 'nothing special'}.`,
       `Feelings toward the player: ${fmtAffinity(a)} (${feelingLabel(a)}) on a -100% to +100% scale.${blocked(w, c.id) ? ` ${c.name} has blocked the player on Squawk.` : ''}`,
       `${c.name}'s money: ${fmtCash(w, cashOf(w, c.id))}.`,
@@ -165,7 +166,10 @@ const Life = (() => {
   // fx: { effects: {stat: -15..15}, followers, feeling, cash }. Gains are scaled by difficulty and
   // traits, losses by difficulty. Logs the change and checks milestones.
   // people: [{ charId, feeling, status, thought }] for effects on several characters at once.
-  function apply(w, fx = {}, { kind, label, text = '', charId = null, damp = false, status = '', thought = '', free = false, eventId = null, people = null } = {}) {
+  // What happens in person, so its story may kill someone (see Society.checkDeaths).
+  const IN_PERSON = new Set(['card', 'activity', 'action', 'favor', 'meddle', 'goal', 'place', 'secret']);
+
+  function apply(w, fx = {}, { kind, label, text = '', charId = null, damp = false, status = '', thought = '', free = false, eventId = null, people = null, inPerson = IN_PERSON.has(kind) } = {}) {
     const d = difficultyOf(w);
     const stats = {};
     for (const { k } of STATS) {
@@ -203,6 +207,9 @@ const Life = (() => {
     if (w.log.length > 300) w.log.splice(0, w.log.length - 300);
     if (fx.achievement) unlockWorld(w, fx.achievement);
     check(w);
+    // The character you play dies when their health runs out (if this world allows death).
+    if (stats.health < 0 && w.stats.health <= 0 && w.playAs) Society.kill(w, w.playAs, `Their health gave out${label ? ` (${label})` : ''}.`);
+    if (inPerson && text) Society.watchForDeaths(w, text, people ? people.map((p) => p.charId) : [charId]);
     Store.save();
     emit('log', { worldId: w.id });
     return { stats, followers, entries, cash };
@@ -378,10 +385,10 @@ const Life = (() => {
     w.counters[k] = (w.counters[k] || 0) + 1;
     let note = '';
     if (k === 'askout') {
-      if (accepted) { w.relationships[c.id] = { name: 'Dating', description: `They are dating the user: affectionate, flirty and invested in the relationship.` }; note = `You and ${c.name} are now dating.`; }
+      if (accepted) { setRelationship(w, meId(w), c.id, { name: 'Dating', description: `They are dating the user: affectionate, flirty and invested in the relationship.` }); note = `You and ${c.name} are now dating.`; }
       else { w.counters.rejected = (w.counters.rejected || 0) + 1; note = `${c.name} turned you down.`; }
     }
-    if (k === 'feud') { w.relationships[c.id] = { ...RELATIONSHIPS.find((r) => r.name === 'Rivals') }; note = `You and ${c.name} are now rivals.`; }
+    if (k === 'feud') { setRelationship(w, meId(w), c.id, RELATIONSHIPS.find((r) => r.name === 'Rivals')); note = `You and ${c.name} are now rivals.`; }
     if (amount) { j.cash = -amount; addCash(w, c.id, amount); Society.remember(w, c.id, `${w.user.name} gave them ${fmtCash(w, amount)}`, 'money'); }
     const res = apply(w, j, { kind: 'action', label: `${act.label}: ${c.name}`, text: story, charId: c.id, status: str(j.status, 70), thought: str(j.thought, 220) });
     if (k === 'apologize' && accepted && blocked(w, c.id)) {

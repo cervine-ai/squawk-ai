@@ -95,6 +95,7 @@ const Engine = (() => {
       `Name: ${c.name}`, `Handle: @${c.handle}`,
       c.bio && `Bio: ${c.bio}`,
       c.personality && `Personality & background:\n${c.personality}`,
+      charRole(w, c.id) && `Who you are in ${w.name} (where this differs from the above, this comes first):\n${charRole(w, c.id)}`,
       c.style && `Writing style: ${c.style}`,
       c.examples?.trim() && `Example squawks you have written:\n${c.examples.trim()}`,
     ].filter(Boolean).join('\n');
@@ -124,7 +125,7 @@ const Engine = (() => {
     const others = worldChars(w).filter((x) => x.id !== c.id);
     const npcs = worldNpcs(w);
     const accounts = [
-      ...others.map((o) => `- ${o.name} (@${o.handle})${o.bio ? ': ' + o.bio : ''}`),
+      ...others.map((o) => `- ${o.name} (@${o.handle})${o.bio ? ': ' + o.bio : ''}${charRole(w, o.id) ? ` (here: ${charRole(w, o.id).slice(0, 160)})` : ''}`),
       npcs.length && `- plus ${npcs.length} ordinary residents, e.g. ${npcs.slice(0, 4).map((n) => '@' + n.handle).join(', ')}`,
       `- ${u.name} (@${u.handle}) — the user${u.bio ? ': ' + u.bio : ''}${u.persona ? `. The user is playing this character: ${u.persona}` : ''}`,
     ].filter(Boolean).join('\n');
@@ -414,11 +415,13 @@ const Engine = (() => {
 
   // ---------- relationships ----------
 
-  async function describeRelationship(w, c, name) {
-    const u = w.user;
+  // c: a character; other: another character, or w.user (the player: c's relationship with you).
+  async function describeRelationship(w, c, other, name) {
+    const you = other === w.user;
+    const who = (p) => `${p.name} (@${p.handle})${p.bio ? ' — ' + p.bio : ''}${p.personality ? '\n' + p.personality : ''}${p.id && charRole(w, p.id) ? `\nIn this world: ${charRole(w, p.id)}` : ''}`;
     return raw([
       { role: 'system', content: 'You write short relationship descriptions for an interactive fiction app. Output only the description.\n\n' + HUMAN_RULES },
-      { role: 'user', content: `World: ${w.name} — ${w.description || ''}\n\nCharacter: ${c.name} (@${c.handle})\n${c.bio || ''}\n${c.personality || ''}\n\nThe user: ${u.name} (@${u.handle})${u.bio ? ' — ' + u.bio : ''}\n\nRelationship type: "${name}"\n\nIn 1–2 sentences, describe how ${c.name} feels about and treats ${u.name} given this relationship. Write in third person about ${c.name}, specific to their personality. Output only the description.` },
+      { role: 'user', content: `World: ${w.name} — ${w.description || ''}\n\nCharacter: ${who(c)}\n\n${you ? 'The user' : 'Other character'}: ${who(other)}\n\nRelationship type: "${name}"\n\nIn 1–2 sentences, describe ${you ? `how ${c.name} feels about and treats ${other.name}` : `how ${c.name} and ${other.name} feel about and treat each other`} given this relationship. Write in third person, specific to their personalities. Output only the description.` },
     ], 0.8).then((t) => humanize(t).replace(/^"|"$/g, '').trim());
   }
 
@@ -432,7 +435,7 @@ const Engine = (() => {
   function personInScene(w, c) {
     const rel = relationshipOf(w, c.id), a = bondOf(w, c.id).affinity;
     return [
-      `## ${c.name} (@${c.handle})\n${c.bio ? `Bio: ${c.bio}\n` : ''}${c.personality ? `Personality & background:\n${c.personality}` : ''}`,
+      `## ${c.name} (@${c.handle})\n${c.bio ? `Bio: ${c.bio}\n` : ''}${c.personality ? `Personality & background:\n${c.personality}` : ''}${charRole(w, c.id) ? `\nIn this world: ${charRole(w, c.id)}` : ''}`,
       rel && `${c.name}'s relationship with the player: ${rel.name}. ${rel.description || ''}`,
       `${c.name}'s feelings toward the player: ${fmtAffinity(a)} (${feelingLabel(a)}) on a -100% to +100% scale.`,
     ].filter(Boolean).join('\n');
@@ -558,6 +561,7 @@ ${ev.premise}
         let text = await raw(eventMessages(w, ev, c, 'open'));
         if (ev.quest && !ev.quest.title) text = takeQuestLine(ev, text, c);
         ev.turns.push({ role: 'narrator', text: humanize(text) });
+        watchEvent(w, ev, ev.turns.at(-1).text);
       } finally {
         ev.busy = false;
         Store.save();
@@ -565,6 +569,14 @@ ${ev.premise}
       }
     });
     return ev;
+  }
+
+  // Whether anyone in the scene died in the narrator's latest words. A narration you rewrite or
+  // regenerate takes back the deaths of the old one first.
+  const turnRef = (ev) => `${ev.id}:${ev.turns.length - 1}`;
+  function watchEvent(w, ev, text, redo = false) {
+    if (redo) Society.undoDeathsFrom(w, turnRef(ev));
+    Society.watchForDeaths(w, text, [ev.charId, ...(ev.withIds || [])], turnRef(ev));
   }
 
   // Someone joins an event or quest that's under way.
@@ -589,6 +601,7 @@ ${ev.premise}
         const e = ending(humanize(await raw(eventMessages(w, ev, c, 'continue'))));
         if (e.ended) { ev.ended = true; if (ev.quest) ev.outcome = e.outcome; }
         ev.turns.push({ role: 'narrator', text: e.text });
+        watchEvent(w, ev, e.text);
       } finally {
         ev.busy = false;
         Store.save();
@@ -627,10 +640,6 @@ ${ev.premise}
       if (!ev.done) return;
       for (const p of castOf(w, ev)) Society.remember(w, p.id, ev.summary, ev.quest ? 'quest' : 'event');
       if (ev.revive && isDead(w, ev.revive) && ev.outcome === 'success') Society.revive(w, ev.revive, ev.quest.title);
-      if (ev.quest && w.interaction.death && res.died) {
-        const gone = castOf(w, ev).find((p) => p.handle.toLowerCase() === String(res.died).replace(/^@/, '').trim().toLowerCase());
-        if (gone) Society.kill(w, gone.id, str(res.died_how, 200) || `Died on the quest "${ev.quest.title}".`);
-      }
       if (ev.quest) {
         const label = `${{ success: 'Quest complete', failure: 'Quest failed' }[ev.outcome] || 'Quest abandoned'}: ${ev.quest.title}`;
         const people = castOf(w, ev).map((p) => {
@@ -656,7 +665,7 @@ ${ev.premise}
 "summary": ONE sentence, at most 35 words, past tense, naming ${names(cast)} and ${u.name}, saying what they did and how it ended
 "effects": how it changed the player, each from -15 to 15, mostly 0: {"happiness": 0, "health": 0, "smarts": 0, "looks": 0, "clout": 0}
 "followers": followers won or lost if word got around, from -200 to 400 (0 if nobody would know)
-"people": one entry for each of ${cast.map((p) => '@' + p.handle).join(', ')}: {"handle": "@handle", "feeling": how their feelings toward the player changed, from -15 to 15, "status": their new Squawk status, max 8 words, "thought": their private thought about the player now, first person, max 20 words}${w.interaction.death ? `\n"died": "@handle of a companion who died in the story, only if the story clearly killed them; otherwise empty"\n"died_how": "if someone died, one sentence on how"` : ''}${ach ? `\n"achievement": see below\n\n${ach}` : ''})` }];
+"people": one entry for each of ${cast.map((p) => '@' + p.handle).join(', ')}: {"handle": "@handle", "feeling": how their feelings toward the player changed, from -15 to 15, "status": their new Squawk status, max 8 words, "thought": their private thought about the player now, first person, max 20 words}${ach ? `\n"achievement": see below\n\n${ach}` : ''})` }];
   }
 
   // ---------- NPCs ----------
@@ -763,7 +772,7 @@ ${ev.premise}
     const cards = chars.map((c) => {
       const b = bondOf(w, c.id);
       const rel = relationshipOf(w, c.id);
-      return `@${c.handle} (${c.name}): ${(c.personality || c.bio || '').slice(0, 320)}\n  Relationship: ${rel ? rel.name + ' - ' + (rel.description || '') : 'default'}; feelings toward the user now ${fmtAffinity(b.affinity)} (-100% hate to +100% adore); current status: "${b.status || 'none'}"`;
+      return `@${c.handle} (${c.name}): ${(c.personality || c.bio || '').slice(0, 320)}${charRole(w, c.id) ? ` In this world: ${charRole(w, c.id).slice(0, 200)}` : ''}\n  Relationship: ${rel ? rel.name + ' - ' + (rel.description || '') : 'default'}; feelings toward the user now ${fmtAffinity(b.affinity)} (-100% hate to +100% adore); current status: "${b.status || 'none'}"`;
     }).join('\n');
     const recent = w.squawks.filter((s) => s.authorId === 'user' && s.id !== trigger.squawkId).slice(-3).map((s) => `- "${s.text}"`).join('\n');
     return [
@@ -847,6 +856,7 @@ ${ev.premise}
         last.text = out;
         ev.ended = ended;
         if (ev.quest) ev.outcome = outcome;
+        watchEvent(w, ev, out, true);
       } finally {
         ev.busy = false;
         Store.save();
@@ -947,6 +957,7 @@ ${ev.premise}
     personality: { label: 'personality and backstory', spec: '3-5 sentences about who they are, what they care about, quirks, flaws and relationships', max: 2000 },
     style: { label: 'writing style', spec: 'one sentence on how they write posts (e.g. "all lowercase, dry jokes, no emoji")', max: 300 },
     examples: { label: 'example squawks', spec: 'three short example posts in their voice, one per line, nothing else', max: 1000 },
+    role: { label: 'place in this world', spec: '2-3 sentences, third person, on who they are in this world: their job or standing here, where they fit in, and how this world shapes them, true to who they are', max: 1000 },
   };
 
   async function characterField(seed, worldHint, key, current = '') {
@@ -959,7 +970,7 @@ ${ev.premise}
       { role: 'system', content: `You help write characters for Squawk, a social-network roleplay app where every account is an AI character. Output only the requested text: no label, no quotes, no notes.\n\n${HUMAN_RULES}` },
       { role: 'user', content: `${worldHint ? `The character lives in this world: ${worldHint}\n\n` : ''}${seed ? `What the user has written about the character:\n${seed}\n\n` : ''}${task}` },
     ], current ? 0.8 : 1);
-    const text = humanize(out).replace(/^\s*\**\s*(bio|personality(?: (?:and|&) backstory)?|writing style|example squawks)\s*\**\s*:\s*/i, '').replace(/^"|"$/g, '').trim();
+    const text = humanize(out).replace(/^\s*\**\s*(bio|personality(?: (?:and|&) backstory)?|writing style|example squawks|place in this world)\s*\**\s*:\s*/i, '').replace(/^"|"$/g, '').trim();
     if (!text) throw new Error('The AI returned nothing. Try again.');
     return text.slice(0, f.max);
   }
@@ -995,7 +1006,7 @@ ${ev.premise}
   return {
     json, enqueue, withTyping, post, overnight, characterCard, relationshipBlock, userActivity,
     onUserSquawk, tick, wake, regenerate, test, typingIn,
-    replyToDm, startDm, sendDm, describeRelationship, systemPrompt, raw,
+    replyToDm, startDm, sendDm, watchEvent, describeRelationship, systemPrompt, raw,
     startEvent, addToEvent, actInEvent, endEvent, inCast, castOf, regenEventTurn, ensureNpcs, react,
     genStory, commentOnStory, generateCharacter, characterField, generateWorld,
     idle: () => pending === 0,

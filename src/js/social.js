@@ -1,12 +1,14 @@
 // Relationships, direct messages and in-person events.
 
 // ---------- relationships ----------
+// Kept per pair of people (see setRelationship in store.js): a character's with you (whoever you
+// play now), or between two characters. Yours while playing A belongs to A and that character.
 
 function relationshipRowHTML(w, c) {
   const rel = relationshipOf(w, c.id);
   return `
   <div class="rel-box">
-    <button class="rel-pill" data-act="edit-rel" data-id="${c.id}">${I.heart}<span>Relationship with you: <b>${esc(rel?.name || 'World default')}</b></span><span class="rel-change">Change</span></button>
+    <button class="rel-pill" data-act="edit-rel" data-a="${meId(w)}" data-b="${c.id}">${I.heart}<span>Relationship with ${w.playAs ? `you (${esc(w.user.name)})` : 'you'}: <b>${esc(rel?.name || 'World default')}</b>${rel?.auto ? ' <small class="muted">from their lives</small>' : ''}</span><span class="rel-change">Change</span></button>
     ${rel?.description ? `<p class="rel-desc">${esc(rel.description)}</p>` : ''}
     ${feelingsHTML(w, c)}
     ${isDead(w, c.id) ? '' : relActionsHTML(w, c)}
@@ -18,33 +20,60 @@ function relationshipRowHTML(w, c) {
 }
 
 const relPresets = () => [...RELATIONSHIPS, ...Store.data.relationshipPresets.map((p) => ({ ...p, custom: true }))];
+// One side of a relationship: 'self' is your own profile, anything else a character.
+const relPerson = (w, id) => (id === 'self' ? (w.playAs ? { name: 'You', handle: 'you', ...w.selfUser } : w.user) : getChar(id));
+const relIsYours = (w, d) => d.a === meId(w); // you and a character, rather than two characters
 
+// What the editor starts with for the pair a & b (b may still be unpicked).
+function relDraft(w, a, b) {
+  const own = b && w.relationships[dmKey(a, b)], r = b && a !== 'self' && Society.relOf(w, a, b);
+  return { a, b, name: own?.name || (r ? relLabel(r.kind) : ''), description: own?.description || '', score: r?.score ?? 0, savePreset: false };
+}
+
+// data-a / data-b: the two people (data-b missing: pick who). Your own side always goes first.
 ACTIONS['edit-rel'] = (el) => {
-  const cur = relationshipOf(curWorld(), el.dataset.id);
-  S.draft = { charId: el.dataset.id, name: cur?.name || '', description: cur?.description || '', savePreset: false };
+  const w = curWorld();
+  let { a, b = '' } = el.dataset;
+  if (b === meId(w)) [a, b] = [b, a];
+  S.draft = relDraft(w, a, b);
   S.modalRedraw = drawRelModal;
+  drawRelModal();
+};
+
+ACTIONS['rel-with'] = (el) => {
+  S.draft = relDraft(curWorld(), S.draft.a, el.dataset.id);
   drawRelModal();
 };
 
 function drawRelModal() {
   const w = curWorld();
   const d = S.draft;
-  const c = getChar(d.charId);
-  const html = `
-    <div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>Relationship with ${esc(c.name)}</h2></div>
-    <div class="modal-body">
-      <div class="field"><span>Presets</span><div class="chips">${relPresets().map((p, i) =>
-        `<button class="chip ${p.name === d.name ? 'on' : ''}" data-act="rel-preset" data-i="${i}">${esc(p.name)}${p.custom ? `<span class="chip-x" data-act="rel-del" data-name="${esc(p.name)}" title="Delete this preset">×</span>` : ''}</button>`).join('')}</div></div>
-      ${field('Relationship name', 'name', { placeholder: 'e.g. Secret admirer, Ex, Business partner, Nemesis', max: 40 })}
-      ${field('Description', 'description', { type: 'textarea', rows: 4, placeholder: 'How do they feel about you and treat you? Or leave this empty: the AI writes it when you save.' })}
+  const yours = relIsYours(w, d);
+  const a = relPerson(w, d.a), b = d.b && getChar(d.b);
+  const set = b && w.relationships[dmKey(d.a, d.b)];
+  const title = !b ? `${a.name}'s relationship with…` : yours ? `Relationship with ${b.name}` : `${a.name} & ${b.name}`;
+  const others = w.characterIds.filter((id) => id !== d.a).map(getChar).filter(Boolean);
+  const body = !b ? `
+      <p class="muted">Who with?</p>
+      <div class="rel-who">${others.map((o) => `<button class="rel-who-btn" data-act="rel-with" data-id="${o.id}">${avatarHTML(o, 32)}<span><b>${esc(o.name)}</b>${o.id === w.playAs ? '<small class="muted">you</small>' : Society.relOf(w, d.a, o.id) ? `<small class="muted">${esc(relLabel(Society.relOf(w, d.a, o.id).kind))}</small>` : ''}</span></button>`).join('') || '<p class="muted">There is nobody else in this world.</p>'}</div>`
+    : `
+      ${yours && w.playAs ? `<p class="muted">This is between ${esc(a.name)}, who you play now, and ${esc(b.name)}. When you play someone else, they have their own relationship with ${esc(b.name)}.</p>` : ''}
+      ${!yours ? `<p class="muted">${esc(a.name)} and ${esc(b.name)} remember this, and it colours how they talk about each other. Their lives keep changing how they feel, but not what you call it.</p>` : ''}
+      ${yours ? `<div class="field"><span>Presets</span><div class="chips">${relPresets().map((p, i) =>
+        `<button class="chip ${p.name === d.name ? 'on' : ''}" data-act="rel-preset" data-i="${i}">${esc(p.name)}${p.custom ? `<span class="chip-x" data-act="rel-del" data-name="${esc(p.name)}" title="Delete this preset">×</span>` : ''}</button>`).join('')}</div></div>` : ''}
+      ${field('Relationship name', 'name', { placeholder: yours ? 'e.g. Secret admirer, Ex, Business partner, Nemesis' : 'e.g. Best friends, Rivals, Siblings, Exes, Mentor and student', max: 40 })}
+      ${field('Description', 'description', { type: 'textarea', rows: 4, placeholder: yours ? 'How do they feel about you and treat you? Or leave this empty: the AI writes it when you save.' : 'How do they feel about and treat each other? Or leave this empty: the AI writes it when you save.' })}
       <div class="rel-ai"><button class="btn ghost sm" data-act="rel-ai">${I.sparkle}<span>Write description with AI</span></button><span id="rel-ai-status" class="muted"></span></div>
-      ${checkbox('Save as a reusable preset', 'savePreset', 'Adds it to the preset chips for every character.')}
-    </div>
-    <div class="modal-foot">
-      ${relationshipOf(w, c.id) ? `<button class="btn ghost sm" data-act="rel-clear">Reset to world default</button>` : ''}
+      ${yours ? checkbox('Save as a reusable preset', 'savePreset', 'Adds it to the preset chips for every character.')
+        : field('How they feel about each other', 'score', { type: 'number', hint: 'From -100 (hate) through 0 to +100 (love).' })}`;
+  const html = `
+    <div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>${esc(title)}</h2></div>
+    <div class="modal-body">${body}</div>
+    ${b ? `<div class="modal-foot">
+      ${set ? `<button class="btn ghost sm" data-act="rel-clear">${yours && !w.playAs ? 'Reset to world default' : 'Let their lives decide'}</button>` : ''}
       <span class="grow"></span>
       <button class="btn primary sm" data-act="rel-save">Save</button>
-    </div>`;
+    </div>` : ''}`;
   if ($('#modal-root .modal')) $('#modal-root .modal').innerHTML = html;
   else openModal(html, { onClose: () => { S.modalRedraw = null; S.draft = null; } });
 }
@@ -62,11 +91,13 @@ ACTIONS['rel-del'] = (el) => {
 };
 
 async function writeRelDescription() {
-  const w = curWorld();
+  const w = curWorld(), d = S.draft;
   const status = $('#rel-ai-status');
   if (status) status.textContent = 'Writing…';
   try {
-    S.draft.description = await Engine.describeRelationship(w, getChar(S.draft.charId), S.draft.name.trim());
+    S.draft.description = relIsYours(w, d)
+      ? await Engine.describeRelationship(w, getChar(d.b), w.user, d.name.trim())
+      : await Engine.describeRelationship(w, getChar(d.a), getChar(d.b), d.name.trim());
   } finally {
     if ($('#rel-ai-status')) $('#rel-ai-status').textContent = '';
   }
@@ -87,6 +118,7 @@ ACTIONS['rel-ai'] = async (el) => {
 ACTIONS['rel-save'] = async (el) => {
   const w = curWorld();
   const d = S.draft;
+  const yours = relIsYours(w, d);
   const name = d.name.trim();
   if (!name) return toast('Give the relationship a name.', 'error');
   if (!d.description.trim() && activeProvider()) {
@@ -94,21 +126,22 @@ ACTIONS['rel-save'] = async (el) => {
     try { await writeRelDescription(); } catch (err) { el.disabled = false; return toast(err.message, 'error'); }
   }
   const description = d.description.trim();
-  if (d.savePreset && !relPresets().some((p) => p.name.toLowerCase() === name.toLowerCase())) {
+  if (yours && d.savePreset && !relPresets().some((p) => p.name.toLowerCase() === name.toLowerCase())) {
     Store.data.relationshipPresets.push({ name, description });
   }
   Undo.mark(w, 'the relationship change');
-  w.relationships[d.charId] = { name, description };
+  setRelationship(w, d.a, d.b, { name, description, score: yours ? null : d.score });
   userActed(w);
   Store.save();
   closeModal();
-  toast(`${getChar(d.charId).name} is now: ${name}`, 'ok');
+  toast(yours ? `${getChar(d.b).name} is now: ${name}` : `${relPerson(w, d.a).name} & ${getChar(d.b).name}: ${name}`, 'ok');
   refreshWorld();
 };
 
 ACTIONS['rel-clear'] = () => {
   const w = curWorld();
-  delete w.relationships[S.draft.charId];
+  Undo.mark(w, 'the relationship change');
+  setRelationship(w, S.draft.a, S.draft.b, null);
   Store.save();
   closeModal();
   refreshWorld();
@@ -455,6 +488,7 @@ ACTIONS['ev-edit-save'] = () => {
     last.text = text;
     if (last.alts) last.alts[last.alt ?? 0].text = text; // keep the version switcher in step
     Store.save();
+    Engine.watchEvent(curWorld(), ev, text, true); // your words can kill someone too, or save them
   }
   S.evEdit = null;
   drawEvent();

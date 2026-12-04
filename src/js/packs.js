@@ -18,6 +18,7 @@ function exportWorld(w) {
     interaction: w.interaction, npcEnabled: w.npcEnabled, npcCount: w.npcCount,
     npcs: w.npcs.map(({ name, handle, avatar, color, followers, following }) => ({ name, handle, avatar, color, followers, following })),
     characterRefs: [...w.characterIds],
+    charRoles: Object.fromEntries(w.characterIds.filter((id) => charRole(w, id)).map((id) => [id, charRole(w, id)])), // by ref
     characterHandles: w.characterIds.map((id) => getChar(id)?.handle || null), // same order as characterRefs
   };
 }
@@ -90,13 +91,15 @@ function importSave(raw, refMap, stats) {
   w.name = cleanStr(w.name, 60).trim() || 'Imported world';
   // Shapes the app relies on; anything missing or wrong is rebuilt by migrate().
   for (const k of ['squawks', 'notifications', 'events', 'log', 'stories', 'npcs', 'news', 'worldAchievements', 'characterIds', 'napTimes', 'traits']) if (!Array.isArray(w[k])) delete w[k];
-  for (const k of ['dms', 'bonds', 'relationships', 'autoDm', 'blocked', 'charStats', 'notificationsBy', 'counters', 'achievements', 'fame', 'stats', 'interaction', 'user', 'selfUser', 'activityLog']) if (k in w && !isObj(w[k])) delete w[k];
+  for (const k of ['dms', 'bonds', 'relationships', 'charRoles', 'autoDm', 'blocked', 'charStats', 'notificationsBy', 'counters', 'achievements', 'fame', 'stats', 'interaction', 'user', 'selfUser', 'activityLog']) if (k in w && !isObj(w[k])) delete w[k];
   // The characters' own lives (1.17): wrong shapes are dropped and rebuilt empty by migrate().
   for (const k of ['places', 'secrets', 'favors', 'groups', 'rooms', 'happenings', 'inventory']) w[k] = Array.isArray(w[k]) ? w[k].filter(isObj) : undefined;
   if (!isObj(w.shop) || !Array.isArray(w.shop.items)) delete w.shop;
   else w.shop.items = w.shop.items.filter((x) => isObj(x) && typeof x.name === 'string' && isObj(x.effects));
   for (const k of ['wallets', 'whereabouts', 'charRels', 'arcs', 'drift', 'memories', 'dead']) if (k in w && !isObj(w[k])) delete w[k];
   for (const k of ['drift', 'memories']) if (w[k]) for (const id of Object.keys(w[k])) if (!Array.isArray(w[k][id])) delete w[k][id];
+  if (w.charRoles) for (const id of Object.keys(w.charRoles)) w.charRoles[id] = cleanStr(w.charRoles[id], 1000);
+  if (w.relationships) for (const [k, r] of Object.entries(w.relationships)) if (!isObj(r) || typeof r.name !== 'string') delete w.relationships[k];
   for (const p of w.places || []) if (!Array.isArray(p.regulars)) p.regulars = [];
   for (const g of w.groups || []) { if (!Array.isArray(g.memberIds)) g.memberIds = []; g.messages = Array.isArray(g.messages) ? g.messages.filter(isObj) : []; }
   for (const r of w.rooms || []) { if (!Array.isArray(r.memberIds)) r.memberIds = []; r.lines = Array.isArray(r.lines) ? r.lines.filter(isObj) : []; }
@@ -197,11 +200,14 @@ function importWorld(raw, refMap, stats) {
   const ids = new Set();
   const refs = Array.isArray(raw.characterRefs) ? raw.characterRefs.slice(0, 200) : [];
   const handles = Array.isArray(raw.characterHandles) ? raw.characterHandles : [];
+  const roles = raw.charRoles && typeof raw.charRoles === 'object' ? raw.charRoles : {};
   for (let i = 0; i < Math.max(refs.length, handles.length); i++) {
-    if (refMap.has(refs[i])) { ids.add(refMap.get(refs[i])); continue; }
     const h = typeof handles[i] === 'string' ? handles[i].toLowerCase() : '';
-    const c = h && Store.data.characters.find((x) => x.handle.toLowerCase() === h);
-    if (c) ids.add(c.id);
+    const id = refMap.get(refs[i]) || (h && Store.data.characters.find((x) => x.handle.toLowerCase() === h)?.id);
+    if (!id) continue;
+    ids.add(id);
+    const role = typeof refs[i] === 'string' && Object.hasOwn(roles, refs[i]) ? cleanStr(roles[refs[i]], 1000).trim() : '';
+    if (role) w.charRoles[id] = role;
   }
   w.characterIds = [...ids];
   Store.data.worlds.push(w);

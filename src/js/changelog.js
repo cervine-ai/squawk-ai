@@ -3,6 +3,13 @@
 // uses it as the release notes, and the app shows it once after updating.
 
 const CHANGELOG = [
+  { v: '1.19.0', date: '2026-12-05', title: 'Relationships between anyone', items: [
+    'With character death on, the character you play can die too: in an event or on a quest, or when their health runs out. You go back to being yourself, and can try to bring them back.',
+    'Deaths in what happens in person (events, quests, Life actions, favors, places) are spotted by a careful AI check that reads the story. Fainting, passing out or "dying of laughter" never counts; only a real death does. It never checks squawks, DMs, group chats or live rooms. Rewrite or regenerate a narration and whoever died in the old one is alive again.',
+    'World settings has "Who they are in this world" for each character: their job, standing or history in that world, so a character fits into every world they live in. Generate it with AI, or write your own. It shows on their profile.',
+    'Edit the relationship between any two characters: on a profile under Life → Their relationships, or in Life → People. Give it a name, a description and how they feel about each other, or add a new one. Their lives keep changing how they feel, but not the name you gave it.',
+    'Relationships with you belong to whoever you play: the one you set with a character while playing A stays between A and them, and playing C gives C its own.',
+  ] },
   { v: '1.18.0', date: '2026-12-04', title: 'The Shop', items: [
     'A Shop in the left bar (in the menu on phones), with a green shop icon. It sells 15 things that fit the world, each with its price and what it does for your stats.',
     'The stock changes every day, or press "New stock". What you buy is listed under "Your stuff", and the characters know what you own.',

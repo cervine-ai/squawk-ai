@@ -71,6 +71,7 @@ function newWorld(fields = {}) {
     startDate: '', dayShift: 0, // the world's calendar (see worldTime)
     meLabels: true, notificationsBy: {}, // 'user' = whoever you play (see relabelMe)
     relationships: {}, autoDm: {}, dms: {}, events: [], aiSinceUser: 0, bonds: {}, log: [], banner: null, icon: null, stories: [],
+    charRoles: {}, // character id -> who they are in this world (a setting, edited in World settings)
     ...newLife(),
     ...newSociety(),
     ...fields,
@@ -197,6 +198,15 @@ function migrate(d) {
     w.npcCount ??= 8;
     w.npcs ??= [];
     w.relationships ??= {};
+    w.charRoles ??= {};
+    // Before 1.19 a relationship was keyed by the character alone and belonged to whoever you
+    // played at the time. Key it by the pair, like DMs.
+    for (const k of Object.keys(w.relationships)) {
+      if (k.includes('|')) continue;
+      const rel = w.relationships[k];
+      delete w.relationships[k];
+      w.relationships[dmKey(w.playAs && w.playAs !== k ? w.playAs : 'self', k)] ??= rel;
+    }
     w.autoDm ??= {};
     w.dms ??= {};
     w.events ??= [];
@@ -405,7 +415,37 @@ function dayShiftFor(w, date) {
 
 const budgetLeft = (w) => !w.interaction.maxAiSquawks || w.aiSinceUser < w.interaction.maxAiSquawks;
 
-function relationshipOf(w, charId) { return w.relationships[charId] || null; }
+// Relationships you set are kept per pair of people ('self' = your own profile, or a character id),
+// like DMs: the one you set while playing A is between A and that character, so playing C gives
+// C its own. Between two characters it also names what their lives made of them (w.charRels).
+// relationshipOf: theirs with whoever you play now. While you play a character and haven't set
+// one, it's what their lives made of the two of them (auto).
+function relationshipOf(w, charId, me = meId(w)) {
+  const own = w.relationships[dmKey(me, charId)];
+  if (own) return own;
+  const r = me !== 'self' && w.charRels?.[dmKey(me, charId)];
+  return r?.kind ? { name: relLabel(r.kind), description: r.note || '', auto: true } : null;
+}
+
+// What two people are to each other, for showing: "best friends" → "Best friends"; a name you
+// typed stays as you typed it.
+const relLabel = (kind) => { const k = String(kind || ''); return k && k[0].toUpperCase() + k.slice(1); };
+
+// rel: { name, description, score } (score: how two characters feel about each other), or null to
+// drop the one you set.
+function setRelationship(w, a, b, rel) {
+  const key = dmKey(a, b);
+  if (!rel) { delete w.relationships[key]; return; }
+  w.relationships[key] = { name: String(rel.name).trim().slice(0, 40), description: String(rel.description || '').trim().slice(0, 1000) };
+  if (a === 'self' || b === 'self') return;
+  const r = (w.charRels[key] ||= { kind: '', score: 0, note: '', updatedAt: 0 });
+  r.kind = w.relationships[key].name;
+  if (rel.score != null) r.score = clamp(Math.round(Number(rel.score)) || 0, -100, 100);
+  r.updatedAt = Date.now();
+}
+
+// Who a character is in this particular world (World settings), on top of who they are anywhere.
+const charRole = (w, id) => String(w.charRoles?.[id] || '').trim();
 
 // DMs are stored per pair of people ('self' = your own profile, or a character id), so a
 // conversation stays the same whoever you play as; each side sees it from their point of view.
@@ -512,9 +552,9 @@ Difficulty (${d.label}): ${d.text}`;
 // w.user is always the identity you post with. Playing as a character copies that
 // character's identity into w.user (and keeps your own profile in w.selfUser).
 
-function playAsIdentity(c, followers) {
+function playAsIdentity(c, followers, role = '') {
   return { name: c.name, handle: c.handle, bio: c.bio || '', avatar: c.avatar || null, banner: c.banner || null, color: c.color,
-    persona: c.personality || '', verified: Boolean(c.verified), followers: followers ?? c.followers ?? 0 };
+    persona: [c.personality, role && `In this world: ${role}`].filter(Boolean).join(' '), verified: Boolean(c.verified), followers: followers ?? c.followers ?? 0 };
 }
 
 // ---------- stats per person ----------
@@ -598,7 +638,7 @@ function setPlayAs(w, charId) {
     w.selfUser = { ...w.user };
   }
   w.playAs = charId;
-  w.user = charId ? playAsIdentity(getChar(charId)) : { ...(w.selfUser || w.user), persona: '', verified: false };
+  w.user = charId ? playAsIdentity(getChar(charId), undefined, charRole(w, charId)) : { ...(w.selfUser || w.user), persona: '', verified: false };
 }
 
 // Keep the copied identity up to date if the character was edited.
@@ -606,5 +646,5 @@ function syncPlayAs(w) {
   if (!w.playAs) return;
   const c = getChar(w.playAs);
   if (!c || !w.characterIds.includes(w.playAs)) { setPlayAs(w, null); return; }
-  w.user = playAsIdentity(c, w.user.followers);
+  w.user = playAsIdentity(c, w.user.followers, charRole(w, c.id));
 }

@@ -34,14 +34,18 @@ const Society = (() => {
   // ---------- how characters feel about each other ----------
 
   const relOf = (w, a, b) => w.charRels?.[dmKey(a, b)] || null;
+  // The relationship you set between two people, if any (see setRelationship in store.js).
+  const setRel = (w, a, b) => w.relationships?.[dmKey(a, b)] || null;
+  const relDesc = (w, a, b) => setRel(w, a, b)?.description || '';
 
-  // Returns the new kind of relationship when it changed (e.g. 'dating'), else null.
+  // Returns the new kind of relationship when it changed (e.g. 'dating'), else null. A relationship
+  // you set keeps its name: their lives only change how they feel.
   function changeRel(w, a, b, { change = 0, kind = '', note = '' } = {}) {
     if (!a || !b || a === b) return null;
     const r = (w.charRels[dmKey(a, b)] ||= { kind: 'acquaintances', score: 0, note: '', updatedAt: 0 });
     const before = r.kind;
     r.score = clamp(Math.round(r.score + (Number(change) || 0)), -100, 100);
-    const k = str(kind, 24).toLowerCase().replace(/[^a-z \-']/g, '').trim();
+    const k = setRel(w, a, b) ? '' : str(kind, 24).toLowerCase().replace(/[^a-z \-']/g, '').trim();
     if (k) r.kind = k;
     if (note) r.note = str(note, 120);
     r.updatedAt = Date.now();
@@ -137,7 +141,7 @@ const Society = (() => {
     s.known = true;
     happen(w, `${w.user.name} exposed ${c.name}'s secret on Squawk: ${s.text}`);
     remember(w, c.id, `${w.user.name} exposed their secret to everyone on Squawk: ${s.text}`, 'secret');
-    Life.apply(w, { feeling: -22, effects: { clout: 3 } }, { kind: 'secret', label: `You exposed ${c.name}'s secret`, text: sq.text, charId: c.id, thought: 'I trusted them.' });
+    Life.apply(w, { feeling: -22, effects: { clout: 3 } }, { kind: 'secret', label: `You exposed ${c.name}'s secret`, text: sq.text, charId: c.id, thought: 'I trusted them.', inPerson: false });
     if (canMeet(w, c.id)) Engine.post(w.id, c.id, `@${w.user.handle} just exposed your secret to everyone on Squawk ("${s.text}"). Squawk your reaction, true to who you are.`);
   }
 
@@ -228,17 +232,25 @@ const Society = (() => {
 
   // ---------- death and coming back ----------
 
-  function kill(w, charId, cause) {
+  // The character you play can die too: you go back to being yourself (your own profile never dies).
+  // from: what killed them, when it can be taken back (an event's narration: "eventId:turn").
+  function kill(w, charId, cause, from = null) {
     const c = getChar(charId);
-    if (!c || !w.interaction.death || isDead(w, charId) || charId === w.playAs || !w.characterIds.includes(charId)) return false;
-    w.dead[charId] = { at: Date.now(), cause: str(cause, 200) || 'Nobody is quite sure how.', options: null };
+    if (!c || !w.interaction.death || isDead(w, charId) || !w.characterIds.includes(charId)) return false;
+    const you = charId === w.playAs;
+    w.dead[charId] = { at: Date.now(), cause: str(cause, 200) || 'Nobody is quite sure how.', options: null, from, you };
     delete w.whereabouts[charId];
     for (const f of openFavors(w)) if (f.charId === charId) f.status = 'void';
     if (w.pendingCard?.charId === charId) w.pendingCard = null;
     happen(w, `${c.name} died. ${w.dead[charId].cause}`);
-    w.log.push({ id: uid(), createdAt: Date.now(), kind: 'death', label: `${c.name} died`, text: w.dead[charId].cause, as: w.playAs || null, entries: [], followers: 0, read: false, quiet: true });
+    w.log.push({ id: uid(), createdAt: Date.now(), kind: 'death', label: you ? `You died as ${c.name}` : `${c.name} died`, text: w.dead[charId].cause, as: w.playAs || null, entries: [], followers: 0, read: false, quiet: true, deathOf: charId, from });
+    if (you) {
+      for (const e of w.events) if (!e.done && !e.busy) e.ended = true; // what you were in the middle of is over
+      setPlayAs(w, null);
+      if (inWorld(w.id)) setTimeout(() => youDiedModal(w.id, charId), 400);
+    }
     Store.save();
-    say(w, `${c.name} has died.`, 'error');
+    if (!you) say(w, `${c.name} has died.`, 'error');
     // The people closest to them say something.
     const close = relsOf(w, charId).filter((x) => canMeet(w, x.other.id) && x.rel.score > -20).slice(0, 2);
     for (const { other } of close) Engine.post(w.id, other.id, `${c.name} (@${c.handle}) just died: ${w.dead[charId].cause} Squawk about it, true to how you felt about them.`);
@@ -250,6 +262,8 @@ const Society = (() => {
     const c = getChar(charId);
     if (!c || !isDead(w, charId)) return null;
     delete w.dead[charId];
+    const st = statsOf(w, charId);
+    st.health = Math.max(st.health, 25); // back on their feet, if not quite well
     w.counters.revives = (w.counters.revives || 0) + 1;
     happen(w, `${c.name} came back from the dead thanks to ${w.user.name}: ${how}`);
     remember(w, charId, `${w.user.name} brought them back from the dead: ${how}`, 'revive');
@@ -257,6 +271,94 @@ const Society = (() => {
     Engine.post(w.id, charId, `You just came back from the dead, thanks to @${w.user.handle} (${how}). Squawk about it, true to who you are.`);
     emit('society', { worldId: w.id });
     return res;
+  }
+
+  // ---------- spotting deaths in what happens in person ----------
+  // Events, quests and in-person actions are stories the AI writes, and someone may die in them.
+  // A second, careful AI call reads the story and says who (if anyone) truly died, so that
+  // fainting or "dying of laughter" never kills anyone. Only for what happens in person: never
+  // squawks, DMs, group chats or live rooms. Only when the world allows death.
+
+  // Examples for the check. Names are placeholders, never the real cast.
+  const NOT_DEATHS = [
+    "Mara's knees buckle at the top of the hill and she blacks out until sunset.",
+    'Tobin collapses from the heat; a splash of cold water brings him round.',
+    "Wren hugs the present to her chest and says she could die happy right now.",
+    'Tobin is dying of laughter at your terrible pun.',
+    'Mara goes limp in your arms. She is out cold, but her chest still rises and falls.',
+    'The fall knocks Wren unconscious for the rest of the night.',
+    'Tobin nearly drowns before you haul him, coughing, onto the dock.',
+    '"Tell anyone and you\'re dead," Mara whispers.',
+    'Wren plays dead until the guard walks off, then winks at you.',
+    "Tobin's character dies in the last act of the play, and he gets up to take a bow.",
+    'Mara dreams that she is falling forever, then wakes with a gasp.',
+    'You feel half dead after the night shift.',
+  ];
+  const DEATHS = [
+    "Mara's eyes find yours one final time, and then the spark in them goes out.",
+    "Tobin's breathing slows, then stops. His hand goes slack in yours.",
+    "When you get back to the cabin, Wren is lying on the floorboards, cold and still. She isn't breathing.",
+    "You push the door open and find Tobin's body slumped against the wall, the candle long burned out.",
+    'The blade finds its mark. Mara crumples and never gets up again.',
+    'The current drags Wren under, and the next morning they find her washed up on the shore.',
+    'With one last weak smile, Tobin closes his eyes for good.',
+    "The healer pulls the sheet over Mara's face and shakes her head.",
+    'The ground rushes up to meet you, and then there is nothing, ever again.',
+  ];
+
+  // ids: the people in the scene; the one you play is added. Kills whoever truly died.
+  async function checkDeaths(worldId, text, ids, from = null) {
+    const w = getWorld(worldId);
+    if (!w?.interaction.death || !activeProvider() || !String(text || '').trim()) return [];
+    const people = [...new Set([...ids, w.playAs])].map((id) => id && getChar(id)).filter((c) => c && w.characterIds.includes(c.id) && !isDead(w, c.id));
+    if (!people.length) return [];
+    const j = await Engine.json([
+      { role: 'system', content: 'You check story text from an interactive fiction game for character deaths. Be careful: a false alarm kills off a character the player cares about, so only report a death the text makes certain. Output ONLY a JSON object.' },
+      { role: 'user', content: `People in this scene:\n${people.map((c) => `- @${c.handle} (${c.name})${c.id === w.playAs ? ', the player: the story calls them "you"' : ''}`).join('\n')}
+
+The story text:
+---
+${String(text).slice(0, 6000)}
+---
+
+Did any of these people die in this text, for real and for good, right here? Count a death only when the text says or clearly shows that they are dead: killed, breathing their last, the life going out of their eyes, found lifeless.
+NOT a death: fainting, passing out, being knocked out, falling asleep, a coma, being badly hurt or nearly dying, figures of speech ("dying of laughter", "I could die", "dead tired", "you're dead to me"), jokes, threats, plans, dreams, visions, rumours, a death in a play or a game, faking death, a death that happened long before this scene, or anyone not listed above.
+
+These are NOT deaths:
+${NOT_DEATHS.map((x) => '- ' + x).join('\n')}
+
+These ARE deaths:
+${DEATHS.map((x) => '- ' + x).join('\n')}
+
+Return JSON: {"deaths": [{"who": "@handle", "how": "one sentence on how they died, past tense"}]}
+Use an empty list when nobody died, and whenever you are not sure.` },
+    ], 0.1);
+    const w2 = getWorld(worldId);
+    if (!w2) return [];
+    const died = [];
+    for (const d of (Array.isArray(j.deaths) ? j.deaths : []).slice(0, 4)) {
+      const c = findIn(people, d?.who);
+      if (c && kill(w2, c.id, str(d.how, 200) || 'Died.', from)) died.push(c);
+    }
+    return died;
+  }
+
+  // Runs the check in the queue, after what happened is already on screen.
+  function watchForDeaths(w, text, ids = [], from = null) {
+    if (!w?.interaction.death || !activeProvider() || !String(text || '').trim()) return;
+    Life.queued(() => checkDeaths(w.id, text, ids.filter(Boolean), from)).catch((e) => console.warn('Death check:', e.message));
+  }
+
+  // A narration was rewritten or regenerated: whoever died in the old one is alive again.
+  function undoDeathsFrom(w, from) {
+    for (const [id, d] of Object.entries(w.dead)) {
+      if (!from || d.from !== from) continue;
+      const c = getChar(id);
+      delete w.dead[id];
+      w.log = w.log.filter((l) => !(l.kind === 'death' && l.deathOf === id && l.from === from));
+      w.happenings = w.happenings.filter((h) => !(h.at >= d.at && c && h.text.startsWith(`${c.name} died.`)));
+      if (d.you && !w.playAs) setPlayAs(w, id); // you were playing them
+    }
   }
 
   // In-world ways to bring someone back, made up once per death.
@@ -360,13 +462,14 @@ const Society = (() => {
     const j = await Engine.json([
       { role: 'system', content: `You build the hidden inner lives of the characters of "${w.name}", a world on Squawk, a Twitter-like social network. ${w.description || ''}\n${w.rules?.trim() ? 'World rules:\n' + w.rules.trim() : ''}\n\n${worldTone(w)}\n\n${HUMAN_RULES}\n\nOutput ONLY a JSON object.` },
       { role: 'user', content: [
-        `Characters:\n${everyone.map((c) => `- ${c.name} (@${c.handle})${c.bio ? `: ${c.bio}` : ''}${c.personality ? ` ${c.personality.slice(0, 300)}` : ''}`).join('\n')}`,
+        `Characters:\n${everyone.map((c) => `- ${c.name} (@${c.handle})${c.bio ? `: ${c.bio}` : ''}${c.personality ? ` ${c.personality.slice(0, 300)}` : ''}${charRole(w, c.id) ? ` In this world: ${charRole(w, c.id).slice(0, 300)}` : ''}`).join('\n')}`,
         !makePlaces && `Places in this world: ${w.places.map((p) => p.name).join(', ')}`,
         `Return JSON with these keys:`,
         makePlaces && `"places": 5 to 7 places in this world where people hang out, work, shop or get into trouble: [{"name": "max 4 words", "desc": "one sentence"}]`,
         fresh.length && `"hangouts": for each of ${fresh.map((c) => '@' + c.handle).join(', ')}, the 1-3 places they usually are: {"@handle": ["place name"]}`,
         fresh.length && `"people": one entry for each of ${fresh.map((c) => '@' + c.handle).join(', ')}: {"who": "@handle", "goal": "something they want right now and are working toward, max 12 words", "secret": "something they hide from everyone, one sentence", "trust": how close someone must be before they'd tell it, 20 to 80}`,
         pairs.length && `"relationships": one entry for each of these pairs: ${pairs.slice(0, 40).map(([a, b]) => `@${a.handle} & @${b.handle}`).join(', ')}: {"a": "@handle", "b": "@handle", "kind": "1-2 words: friends, rivals, enemies, crush, dating, exes, family, colleagues, acquaintances…", "score": how they feel about each other, -100 to 100, "note": "why, max 12 words"}. Build on anything their bios and personalities say about each other.`,
+        pairs.some(([a, b]) => setRel(w, a.id, b.id)) && `The player already decided these, so follow them: ${pairs.filter(([a, b]) => setRel(w, a.id, b.id)).map(([a, b]) => `@${a.handle} & @${b.handle} are ${setRel(w, a.id, b.id).name}${relDesc(w, a.id, b.id) ? ` (${relDesc(w, a.id, b.id)})` : ''}`).join('; ')}.`,
       ].filter(Boolean).join('\n') },
     ]);
     const w2 = getWorld(worldId);
@@ -413,8 +516,8 @@ const Society = (() => {
     const youDid = w.log.filter((l) => l.createdAt > since && l.label).slice(-6).map((l) => `- ${l.label}`).join('\n');
     const people = chars.map((c) => {
       const a = arcOf(w, c.id), d = (w.drift[c.id] || []).slice(-2).map((x) => x.text).join('; ');
-      const rels = relsOf(w, c.id).filter((x) => !isDead(w, x.other.id)).slice(0, 5).map((x) => `@${x.other.handle} ${x.rel.kind} ${x.rel.score > 0 ? '+' : ''}${x.rel.score}`).join(', ');
-      return `@${c.handle} (${c.name}): ${(c.personality || c.bio || '').slice(0, 200)}\n  Wants: ${a?.status === 'active' && a.goal ? `${a.goal} (${a.progress}%${a.stage ? `; lately: ${a.stage}` : ''})` : 'nothing in particular right now'}. Money: ${cashOf(w, c.id)}.${d ? ` Lately changed: ${d}.` : ''}${rels ? `\n  Feels about others: ${rels}` : ''}`;
+      const rels = relsOf(w, c.id).filter((x) => !isDead(w, x.other.id)).slice(0, 5).map((x) => `@${x.other.handle} ${x.rel.kind} ${x.rel.score > 0 ? '+' : ''}${x.rel.score}${setRel(w, c.id, x.other.id) ? ` (set by the player, keep it${relDesc(w, c.id, x.other.id) ? `: ${relDesc(w, c.id, x.other.id).slice(0, 120)}` : ''})` : ''}`).join(', ');
+      return `@${c.handle} (${c.name}): ${(c.personality || c.bio || '').slice(0, 200)}${charRole(w, c.id) ? ` In this world: ${charRole(w, c.id).slice(0, 200)}` : ''}\n  Wants: ${a?.status === 'active' && a.goal ? `${a.goal} (${a.progress}%${a.stage ? `; lately: ${a.stage}` : ''})` : 'nothing in particular right now'}. Money: ${cashOf(w, c.id)}.${d ? ` Lately changed: ${d}.` : ''}${rels ? `\n  Feels about others: ${rels}` : ''}`;
     }).join('\n');
     const j = await Engine.json([
       { role: 'system', content: `You move the characters' lives forward in "${w.name}", a world on Squawk, a Twitter-like social network. ${w.description || ''}\n${w.rules?.trim() ? 'World rules:\n' + w.rules.trim() : ''}\nMoney here is called ${currencyName(w)}.\n\n${worldTone(w)}\n\n${HUMAN_RULES}\n\nOutput ONLY a JSON object.` },
@@ -516,7 +619,7 @@ const Society = (() => {
       secret && (secret.spread
         ? `Everyone knows your secret now, because @${w.user.handle} exposed it: ${secret.text}`
         : `Your secret, which you never reveal in public: ${secret.text}${secret.known ? ` (You told @${w.user.handle}.)` : ''}`),
-      rels.length && `How you feel about the others:\n${rels.map(({ other, rel }) => `- ${other.name} (@${other.handle})${isDead(w, other.id) ? ' (died)' : ''}: ${rel.kind}, ${rel.score > 0 ? '+' : ''}${rel.score} on a -100 to +100 scale${rel.note ? `, ${rel.note}` : ''}`).join('\n')}`,
+      rels.length && `How you feel about the others:\n${rels.map(({ other, rel }) => `- ${other.name} (@${other.handle})${isDead(w, other.id) ? ' (died)' : ''}: ${rel.kind}, ${rel.score > 0 ? '+' : ''}${rel.score} on a -100 to +100 scale${rel.note ? `, ${rel.note}` : ''}${relDesc(w, c.id, other.id) ? `. ${relDesc(w, c.id, other.id)}` : ''}`).join('\n')}`,
       favors.length && `Favors you asked @${w.user.handle} for: ${favors.map((f) => `"${f.title}" (${{ open: 'waiting', done: 'they did it', failed: 'they tried, it failed', betrayed: 'it went wrong', declined: 'they said no', forgotten: 'they never did it', void: 'dropped' }[f.status] || f.status})`).join('; ')}.`,
     ];
     return `## Your life right now\n${lines.filter(Boolean).join('\n')}`;
@@ -537,7 +640,8 @@ const Society = (() => {
     const out = [];
     for (let i = 0; i < people.length; i++) for (let k = i + 1; k < people.length; k++) {
       const r = relOf(w, people[i].id, people[k].id);
-      if (r) out.push(`- ${people[i].name} and ${people[k].name}: ${r.kind} (${r.score > 0 ? '+' : ''}${r.score})${r.note ? `, ${r.note}` : ''}`);
+      const desc = relDesc(w, people[i].id, people[k].id);
+      if (r) out.push(`- ${people[i].name} and ${people[k].name}: ${r.kind} (${r.score > 0 ? '+' : ''}${r.score})${r.note ? `, ${r.note}` : ''}${desc ? `. ${desc}` : ''}`);
     }
     return out.length ? `## How they feel about each other\n${out.join('\n')}` : '';
   }
@@ -545,7 +649,7 @@ const Society = (() => {
   return {
     remember, forget, memoriesOf, relOf, relsOf, changeRel, placeById, placeOf, peopleAt, moveAround,
     arcOf, goalKnown, secretsOf, spilled, confide, openFavors, askFavor, doFavor, declineFavor, checkDue,
-    kill, revive, reviveOptions, reviveCompanion, meddle, nudgeGoal, explore, needsSetup, setup, pulse,
+    kill, revive, reviveOptions, checkDeaths, watchForDeaths, undoDeathsFrom, reviveCompanion, meddle, nudgeGoal, explore, needsSetup, setup, pulse,
     backgroundJob, onEnter, afterNap, charBlock, worldBlock, castBlock, canMeet, happen, listNames,
   };
 })();
@@ -574,11 +678,18 @@ ACTIONS['how-go'] = () => {
 };
 
 const relScoreClass = (s) => (s >= 25 ? 'pos' : s <= -25 ? 'neg' : '');
-const titleCase = (s) => String(s || '').replace(/\b\w/g, (m) => m.toUpperCase());
 
 function relChipHTML(rel) {
-  return `<span class="rel-kind ${relScoreClass(rel.score)}">${esc(titleCase(rel.kind))} · ${rel.score > 0 ? '+' : ''}${rel.score}</span>`;
+  return `<span class="rel-kind ${relScoreClass(rel.score)}">${esc(relLabel(rel.kind))} · ${rel.score > 0 ? '+' : ''}${rel.score}</span>`;
 }
+
+// Names of two people, with why they feel this way and the description you gave them, if any.
+function relTextHTML(w, a, b, r, names) {
+  const set = w.relationships[dmKey(a.id, b.id)];
+  return `<span class="web-txt">${names}${set?.description ? `<small class="rel-set">${esc(set.description)}</small>` : ''}${r.note ? `<small class="muted">${esc(r.note)}</small>` : ''}</span>`;
+}
+const youTag = (w, c) => (c.id === w.playAs ? ' <small class="muted">(you)</small>' : '');
+const relEditHTML = (a, b) => `<button class="icon-btn" data-act="edit-rel" data-a="${a.id}" data-b="${b.id}" title="Edit this relationship">${I.edit}</button>`;
 
 // ---------- Life → Places ----------
 
@@ -633,8 +744,9 @@ function peopleHTML(w) {
       <h3>Who feels what about whom</h3>
       ${rels.length ? rels.slice(0, 40).map(({ a, b, r }) => `<div class="web-row">
         <span class="web-pair">${avatarHTML(a, 28, true)}${avatarHTML(b, 28, true)}</span>
-        <span class="web-txt"><b>${esc(a.name)}</b> &amp; <b>${esc(b.name)}</b>${r.note ? `<small class="muted">${esc(r.note)}</small>` : ''}</span>
+        ${relTextHTML(w, a, b, r, `<b>${esc(a.name)}</b>${youTag(w, a)} &amp; <b>${esc(b.name)}</b>${youTag(w, b)}`)}
         ${relChipHTML(r)}
+        ${relEditHTML(a, b)}
       </div>`).join('') : `<p class="muted">${activeProvider() ? 'Their relationships are being worked out.' : 'Connect an AI to give them relationships.'}</p>`}
     </section>
     ${dead.length ? `<section class="life-card"><h3>Remembered</h3>${dead.map((c) => `<div class="web-row" data-act="profile" data-pid="${c.id}">
@@ -671,7 +783,7 @@ ACTIONS['secret-tell'] = (el) => {
   const who = worldChars(w).filter((c) => c.id !== owner.id && !Life.blocked(w, c.id));
   if (!who.length) return toast('There is nobody else to tell.');
   openModal(`<div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>Tell who about ${esc(owner.name)}?</h2></div>
-    <div class="modal-body"><div class="play-grid">${who.map((c) => `<button class="play-card" data-act="secret-tell-to" data-id="${s.id}" data-to="${c.id}">${avatarHTML(c, 44)}<span><b>${esc(c.name)}</b><small>${Society.relOf(w, c.id, owner.id) ? esc(titleCase(Society.relOf(w, c.id, owner.id).kind)) + ' with ' + esc(owner.name.split(' ')[0]) : '@' + esc(c.handle)}</small></span></button>`).join('')}</div></div>`);
+    <div class="modal-body"><div class="play-grid">${who.map((c) => `<button class="play-card" data-act="secret-tell-to" data-id="${s.id}" data-to="${c.id}">${avatarHTML(c, 44)}<span><b>${esc(c.name)}</b><small>${Society.relOf(w, c.id, owner.id) ? esc(relLabel(Society.relOf(w, c.id, owner.id).kind)) + ' with ' + esc(owner.name.split(' ')[0]) : '@' + esc(c.handle)}</small></span></button>`).join('')}</div></div>`);
 };
 
 ACTIONS['secret-tell-to'] = (el) => {
@@ -783,11 +895,12 @@ function charLifeHTML(w, c) {
     </section>
     ${drift.length ? `<section class="life-card"><h3>How they've changed</h3>${[...drift].reverse().map((d) => `<p class="drift-row"><span>${esc(d.text)}</span><small class="muted">${timeAgo(d.at)}</small></p>`).join('')}</section>` : ''}
     <section class="life-card">
-      <h3>Their relationships</h3>
+      <div class="sec-head"><h3>Their relationships</h3><button class="btn ghost sm" data-act="edit-rel" data-a="${c.id}">${I.plus}<span>Add</span></button></div>
       ${others.length ? others.map(({ other, rel }) => `<div class="web-row">
         ${avatarHTML(other, 32, true)}
-        <span class="web-txt"><b>${esc(other.name)}</b>${rel.note ? `<small class="muted">${esc(rel.note)}</small>` : ''}</span>
+        ${relTextHTML(w, c, other, rel, `<b>${esc(other.name)}</b>${youTag(w, other)}`)}
         ${relChipHTML(rel)}
+        ${relEditHTML(c, other)}
         ${live && Society.canMeet(w, other.id) ? `<span class="web-acts"><button class="icon-btn" data-act="meddle" data-a="${c.id}" data-b="${other.id}" data-mode="bond" title="Bring them together">${I.heart}</button><button class="icon-btn bad" data-act="meddle" data-a="${c.id}" data-b="${other.id}" data-mode="split" title="Stir up trouble">${I.bolt}</button></span>` : ''}
       </div>`).join('') : '<p class="muted">No strong feelings about anyone yet.</p>'}
     </section>
@@ -846,6 +959,30 @@ function deadNoticeHTML(w, c) {
     ${w.interaction.revives !== false ? `<div><button class="btn ghost sm" data-act="revive-open" data-id="${c.id}">${I.sparkle}<span>Try to bring them back</span></button></div>` : '<p class="muted">Death is final in this world.</p>'}
   </section>`;
 }
+
+// The character you played died; you're yourself again.
+function youDiedModal(worldId, charId) {
+  const w = curWorld(), c = getChar(charId), d = w?.dead[charId];
+  if (!d || w.id !== worldId) return;
+  render(); // you're someone else now: your name, picture and theme
+  const revives = w.interaction.revives !== false;
+  openModal(`<div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>You died</h2></div>
+    <div class="modal-body died-body">
+      ${avatarHTML(c, 72)}
+      <p><b>${esc(c.name)}</b> is gone. ${esc(d.cause)}</p>
+      <p class="muted">You're yourself again (@${esc(w.user.handle)}). ${revives ? `You can try to bring ${esc(c.name)} back, then play them again.` : 'In this world, death is final.'}</p>
+    </div>
+    <div class="modal-foot died-foot">
+      ${revives ? `<button class="btn ghost sm" data-act="revive-open" data-id="${c.id}">${I.sparkle}<span>Bring them back</span></button>` : ''}
+      ${worldChars(w).length ? `<button class="btn ghost sm" data-act="died-switch">Play as someone else</button>` : ''}
+      <button class="btn primary sm" data-act="modal-close">OK</button>
+    </div>`);
+}
+
+ACTIONS['died-switch'] = () => {
+  S.enterPick = { worldId: curWorld().id, playAs: null };
+  drawEnterPicker();
+};
 
 ACTIONS['revive-open'] = async (el) => {
   const w = curWorld(), c = getChar(el.dataset.id);

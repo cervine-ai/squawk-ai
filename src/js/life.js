@@ -375,10 +375,13 @@ const Life = (() => {
     j.cash = a.earns ? Math.max(1, num(j.cash, 0, 1e9)) : 0;
     // Grief eases first, so the happiness this brings can go past the old cap. Mourning with someone
     // who misses them too helps most; doing it again right away, less.
-    const eased = a.eases ? easeGrief(w, Math.round((a.eases + (lost && c ? 5 : 0)) * (repeat ? 0.5 : 1)), lost?.id) : [];
+    const pts = Math.round((a.eases + (lost && c ? 5 : 0)) * (repeat ? 0.5 : 1));
+    const eased = a.eases ? easeGrief(w, pts, lost?.id) : [];
+    const theirs = lost && c ? easeGrief(w, pts, lost.id, c.id)[0] : null; // it helps them as much as you
     if (lost && c) Society.remember(w, c.id, `${w.user.name} mourned ${lost.name} together with them`, 'event');
     const res = apply(w, j, { kind: 'activity', label: what, text: story, charId: c?.id, damp: repeat, status: str(j.status, 70), thought: str(j.thought, 220), inPerson: !lost }); // a story about a death isn't a new one
-    const note = eased.map((e) => e.to >= 100 ? `You've made peace with losing ${getChar(e.charId)?.name}.` : `Your grief for ${getChar(e.charId)?.name} eases: your happiness can go up to ${e.to}% now (was ${e.from}%).`).join(' ');
+    const note = [...eased.map((e) => e.to >= 100 ? `You've made peace with losing ${getChar(e.charId)?.name}.` : `Your grief for ${getChar(e.charId)?.name} eases: your happiness can go up to ${e.to}% now (was ${e.from}%).`),
+      theirs && (theirs.to >= 100 ? `${c.name} has made peace with it too.` : `${c.name}'s grief eases too: their happiness can go up to ${theirs.to}% now (was ${theirs.from}%).`)].filter(Boolean).join(' ');
     return { title: what, story, res, note };
   }
 
@@ -529,13 +532,13 @@ function fxHTML(w, res, extra = []) {
   return chips.length ? `<div class="fx-row">${chips.join('')}</div>` : '<p class="muted">Nothing much changed.</p>';
 }
 
-// Your own stats show the cap grief puts on your happiness.
-function statBarsHTML(w, compact = false, stats = w.stats) {
-  const grief = stats === w.stats && griefOf(w), lost = grief && getChar(grief.charId, w);
+// Someone's stats (yours by default), with the cap grief puts on their happiness.
+function statBarsHTML(w, compact = false, id = meId(w)) {
+  const stats = statsOf(w, id), you = id === meId(w), grief = griefOf(w, id), lost = grief && getChar(grief.charId, w);
   return `<div class="stats ${compact ? 'compact' : ''}">${STATS.map((x) => {
     const v = Math.round(stats[x.k] ?? 0), cap = x.k === 'happiness' && grief ? grief.cap : null;
     return `<div class="stat"><span class="stat-l">${x.label}</span><div class="stat-track">${cap != null ? `<s class="stat-cap" style="left:${cap}%"></s>` : ''}<i style="width:${v}%;background:${x.color}"></i></div><b>${v}%</b></div>`;
-  }).join('')}${lost && !compact ? `<small class="grief-note">${I.candle}<span>Grieving ${esc(lost.name)}: your happiness can't go above ${grief.cap}% while they're gone.</span></small>` : ''}</div>`;
+  }).join('')}${lost && (!compact || !you) ? `<small class="grief-note">${I.candle}<span>Grieving ${esc(lost.name)}: ${you ? 'your' : 'their'} happiness can't go above ${grief.cap}% while ${esc(lost.name.split(' ')[0])} is gone.</span></small>` : ''}</div>`;
 }
 
 function traitChipsHTML(w) {
@@ -549,7 +552,7 @@ function profileLifeHTML(w) {
 
 // Shown on a character's profile: their own stats (they become yours while you play them).
 function charStatsHTML(w, id) {
-  return `<div class="profile-life char-stats"><small class="muted">Stats</small>${statBarsHTML(w, true, statsOf(w, id))}</div>`;
+  return `<div class="profile-life char-stats"><small class="muted">Stats</small>${statBarsHTML(w, true, id)}</div>`;
 }
 
 // Shown at the top of Home when a choice card is waiting.
@@ -720,7 +723,7 @@ function mournPick(w, el) {
       <p class="muted">${grief(lostId) ? `Losing them caps your happiness at ${grief(lostId).cap}%. Mourning eases it, most of all with someone who misses them too.` : 'Remember them, alone or with someone who misses them too.'}</p>
       <div class="play-grid">
         <button class="play-card" data-act="life-do" data-k="mourn" data-lost="${lostId}" data-with="">${I.candle}<span><b>Alone</b><small>A quiet moment to remember them</small></span></button>
-        ${missed.map(({ x, r }) => `<button class="play-card" data-act="life-do" data-k="mourn" data-lost="${lostId}" data-with="${x.id}">${avatarHTML(x, 44)}<span><b>With ${esc(x.name)}</b><small>${esc(relLabel(r.kind) || 'Close')} · ${r.score > 0 ? '+' : ''}${r.score}</small></span></button>`).join('')}
+        ${missed.map(({ x, r }) => `<button class="play-card" data-act="life-do" data-k="mourn" data-lost="${lostId}" data-with="${x.id}">${avatarHTML(x, 44)}<span><b>With ${esc(x.name)}</b><small>${esc(relLabel(r.kind) || 'Close')} · ${r.score > 0 ? '+' : ''}${r.score}${griefsOf(w, x.id).some((g) => g.charId === lostId) ? ' · grieving too' : ''}</small></span></button>`).join('')}
       </div>
       ${missed.length ? '' : `<p class="muted">Nobody else here was close to ${esc(c.name)}.</p>`}
     </div>`);

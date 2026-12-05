@@ -3,6 +3,12 @@
 // uses it as the release notes, and the app shows it once after updating.
 
 const CHANGELOG = [
+  { v: '1.26.0', date: '2026-12-05', title: 'Everyone grieves', items: [
+    'Characters grieve too. When someone dies, everyone in the world who was close to them (friends, best friends, lovers, or just fond of them) has their happiness capped the same way yours is. Their profile shows it.',
+    'Grieving characters let it show in what they squawk and say.',
+    'Mourning with someone eases their grief as much as yours, and their happiness comes back as it lifts.',
+    'Bring the dead back and everyone gets back the happiness grieving them took.',
+  ] },
   { v: '1.25.0', date: '2026-12-05', title: 'Mourning', items: [
     'A new activity, Mourn, shows up in Life → Activities once someone in the world has died. Pick who to mourn, then mourn alone or with someone who misses them too.',
     'Mourning eases grief: the cap on your happiness goes up each time, more when you mourn with someone who was close to them, until you\'ve made peace with it. Meditating eases it a little too.',

@@ -244,9 +244,8 @@ const Society = (() => {
     for (const f of openFavors(w)) if (f.charId === charId) f.status = 'void';
     if (w.pendingCard?.charId === charId) w.pendingCard = null;
     happen(w, `${c.name} died. ${w.dead[charId].cause}`);
-    // Losing someone close to you caps your happiness while they're gone (see griefOf).
-    const grief = you ? 0 : capHappiness(w);
-    if (grief) w.dead[charId].grief = { me: meId(w), fell: grief };
+    // Losing someone close caps the happiness of everyone who was (you too) while they're gone (see griefOf).
+    const grief = griefStrikes(w)[meId(w)] || 0;
     w.log.push({ id: uid(), createdAt: Date.now(), kind: 'death', label: you ? `You died as ${c.name}` : `${c.name} died`, text: w.dead[charId].cause, as: w.playAs || null, entries: [], followers: 0, stats: grief ? { happiness: -grief } : {}, read: false, quiet: true, deathOf: charId, from });
     if (you) {
       // What you were in the middle of is over. Events you died in (force: the Danger Zone, which
@@ -276,7 +275,9 @@ const Society = (() => {
   function revive(w, charId, how) {
     const c = getChar(charId);
     if (!c || !isDead(w, charId)) return null;
+    const d = w.dead[charId];
     delete w.dead[charId];
+    liftGrief(w, d);
     const st = statsOf(w, charId);
     st.health = Math.max(st.health, 25); // back on their feet, if not quite well
     w.counters.revives = (w.counters.revives || 0) + 1;
@@ -306,7 +307,9 @@ const Society = (() => {
   function bringBack(w, charId) {
     const c = getChar(charId);
     if (!c || !isDead(w, charId)) return false;
+    const d = w.dead[charId];
     delete w.dead[charId];
+    liftGrief(w, d);
     const st = statsOf(w, charId);
     st.health = Math.max(st.health, 25);
     happen(w, `${c.name} is alive again.`);
@@ -397,7 +400,7 @@ Use an empty list when nobody died, and whenever you are not sure.` },
       if (!from || d.from !== from) continue;
       const c = getChar(id);
       delete w.dead[id];
-      if (d.grief?.me === meId(w)) { w.stats.happiness = Math.min(100, w.stats.happiness + d.grief.fell); capHappiness(w); } // that grief never happened
+      liftGrief(w, d); // that grief never happened
       w.log = w.log.filter((l) => !(l.kind === 'death' && l.deathOf === id && l.from === from));
       w.happenings = w.happenings.filter((h) => !(h.at >= d.at && c && h.text.startsWith(`${c.name} died.`)));
       if (d.you && !w.playAs) setPlayAs(w, id); // you were playing them
@@ -650,6 +653,7 @@ Use an empty list when nobody died, and whenever you are not sure.` },
     const rels = relsOf(w, c.id).slice(0, 6);
     const secret = secretsOf(w, c.id)[0];
     const favors = w.favors.filter((f) => f.charId === c.id).slice(-3);
+    const grieving = griefsOf(w, c.id).map((g) => getChar(g.charId)?.name).filter(Boolean);
     const lines = [
       p && `Where you are right now: ${p.name} (${p.desc}).`,
       `Your money: ${fmtCash(w, cashOf(w, c.id))}.`,
@@ -657,6 +661,7 @@ Use an empty list when nobody died, and whenever you are not sure.` },
         ? `What you want right now (keep it to yourself unless you trust someone): ${a.goal}. You're about ${a.progress}% of the way there${a.stage ? `; lately: ${a.stage}` : ''}.`
         : `You recently ${a.status === 'won' ? 'got what you wanted' : 'failed to get what you wanted'}: ${a.goal}.`),
       drift.length && `How you've changed lately: ${drift.map((d) => d.text).join('; ')}. Let it show.`,
+      grieving.length && `You're grieving ${listNames(grieving)}: losing them still weighs on you. Let it show.`,
       secret && (secret.spread
         ? `Everyone knows your secret now, because @${w.user.handle} exposed it: ${secret.text}`
         : `Your secret, which you never reveal in public: ${secret.text}${secret.known ? ` (You told @${w.user.handle}.)` : ''}`),

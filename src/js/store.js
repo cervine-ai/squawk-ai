@@ -572,47 +572,86 @@ function playAsIdentity(c, followers, role = '') {
 }
 
 // ---------- grief ----------
-// Losing someone close caps your happiness for as long as they're dead (bring them back and it
-// lifts). The closer they were, the lower the cap: +20% → at most 70%, +50% → 60%, +80% → 50%, and
-// on in between and beyond (about 43% at +100%). Closeness is how they felt about you, or at least
-// what you were: friends count as +20%, best friends +50%, lovers +80%. Mourning and meditating
-// ease it: each raises the cap (w.dead[id].healed, per mourner) until it's gone.
+// Losing someone close caps a person's happiness for as long as they're dead (bring them back and it
+// lifts). That's you and every character in the world: each grieves on their own. The closer they
+// were, the lower the cap: +20% → at most 70%, +50% → 60%, +80% → 50%, and on in between and beyond
+// (about 43% at +100%). Closeness is how the dead felt about you (or, between two characters, what
+// their lives made of them), or at least what they were: friends count as +20%, best friends +50%,
+// lovers +80%. Mourning and meditating ease it: each raises the cap (w.dead[id].healed, per
+// mourner) until it's gone. What the cap took is kept (w.dead[id].griefs, per person) so it can be
+// given back.
 const GRIEF_FLOORS = [
   [/lover|dating|partner|couple|married|spouse|girlfriend|boyfriend|wife|husband|sweetheart/i, 80],
   [/best ?friend/i, 50],
   [/friend/i, 20],
 ];
 function closenessTo(w, charId, me = meId(w)) {
-  let c = w.bonds?.[charId] ? bondOf(w, charId).affinity : 0;
-  if (me !== 'self') c = Math.max(c, w.charRels?.[dmKey(me, charId)]?.score ?? -100); // playing someone: what their lives made of them
+  // How they felt about you (w.bonds) counts for you, whoever you play; not for the characters you don't.
+  let c = me === 'self' || me === meId(w) ? (w.bonds?.[charId] ? bondOf(w, charId).affinity : 0) : -100;
+  if (me !== 'self') c = Math.max(c, w.charRels?.[dmKey(me, charId)]?.score ?? -100); // a character: what their lives made of them
   const name = relationshipOf(w, charId, me)?.name || '';
   const floor = GRIEF_FLOORS.find(([re]) => re.test(name));
   return floor ? Math.max(c, floor[1]) : c;
 }
 const griefCapFor = (closeness) => (closeness < 20 ? 100 : Math.round(70 - (Math.min(closeness, 100) - 20) / 3));
-// Everyone you (whoever you play) are grieving, lowest cap first: [{ cap, charId }].
+// Everyone a person (you, whoever you play, by default) is grieving, lowest cap first: [{ cap, charId }].
 function griefsOf(w, me = meId(w)) {
+  if (isDead(w, me)) return [];
   return Object.keys(w.dead || {}).filter((id) => id !== me && w.characterIds.includes(id))
     .map((id) => ({ cap: Math.min(100, griefCapFor(closenessTo(w, id, me)) + (w.dead[id].healed?.[me] || 0)), charId: id }))
     .filter((g) => g.cap < 100).sort((a, b) => a.cap - b.cap);
 }
-// The grief that caps your happiness: { cap, charId }, or null.
+// The grief that caps someone's happiness: { cap, charId }, or null.
 const griefOf = (w, me = meId(w)) => griefsOf(w, me)[0] || null;
-const happinessMax = (w) => griefOf(w)?.cap ?? 100;
-// Eases your grief for someone (or everyone, with no id) by `points` of cap. Returns what changed:
-// [{ charId, from, to }] (to is 100 once it's gone).
+const happinessMax = (w, me = meId(w)) => griefOf(w, me)?.cap ?? 100;
+// Eases someone's grief for one person (or everyone, with no id) by `points` of cap. Returns what
+// changed: [{ charId, from, to }] (to is 100 once it's gone). A character you don't play can't
+// cheer themselves up, so what grief took from them comes back as far as the new cap allows.
 function easeGrief(w, points, charId = null, me = meId(w)) {
   return griefsOf(w, me).filter((g) => !charId || g.charId === charId).map((g) => {
     const d = w.dead[g.charId];
     (d.healed ||= {})[me] = (d.healed[me] || 0) + points;
+    if (me !== meId(w)) giveBackGrief(w, d, me);
     return { charId: g.charId, from: g.cap, to: griefsOf(w, me).find((x) => x.charId === g.charId)?.cap ?? 100 };
   });
 }
-// Brings your happiness down to the cap; returns how much it fell.
-function capHappiness(w) {
-  const before = w.stats.happiness;
-  w.stats.happiness = Math.min(before, happinessMax(w));
-  return before - w.stats.happiness;
+// Brings someone's happiness down to their cap; returns how much it fell. keep: grief took it, so
+// it's kept to give back (not for happiness you were just about to gain).
+function capHappiness(w, me = meId(w), st = statsOf(w, me), keep = false) {
+  const g = griefOf(w, me), fell = g ? Math.max(0, st.happiness - g.cap) : 0;
+  st.happiness -= fell;
+  if (fell && keep) { const d = w.dead[g.charId]; (d.griefs ||= {})[me] = (d.griefs[me] || 0) + fell; }
+  return fell;
+}
+// Right after a death: everyone left who was close to them takes the blow. Returns { [id]: fell }.
+function griefStrikes(w) {
+  const fell = {};
+  if (!w.stats) return fell;
+  for (const id of new Set(['self', meId(w), ...w.characterIds])) {
+    const f = !isDead(w, id) && capHappiness(w, id, undefined, true);
+    if (f) fell[id] = f;
+  }
+  return fell;
+}
+// What grief over a death (d, from w.dead) took from someone, given back as far as their cap allows
+// now (all of it once the dead are back). Returns how much came back.
+function giveBackGrief(w, d, id) {
+  const taken = d.griefs?.[id];
+  if (!taken) return 0;
+  const st = statsOf(w, id), back = Math.max(0, Math.min(taken, happinessMax(w, id) - st.happiness));
+  st.happiness += back;
+  d.griefs[id] -= back;
+  return back;
+}
+// The dead are back (or never died): everyone gets back what grieving them took, as far as any
+// other grief allows (what that one holds back, it keeps to give back in turn).
+function liftGrief(w, d) {
+  if (d.grief && !d.griefs) d.griefs = { [d.grief.me]: d.grief.fell }; // 1.24-1.25 kept only yours
+  for (const id of Object.keys(d.griefs || {})) {
+    giveBackGrief(w, d, id);
+    const left = d.griefs[id], g = left > 0 && griefOf(w, id);
+    if (g) { const o = w.dead[g.charId]; (o.griefs ||= {})[id] = (o.griefs[id] || 0) + left; }
+  }
 }
 
 // ---------- stats per person ----------
@@ -635,9 +674,11 @@ function seedStats(c) {
 }
 
 function statsOf(w, id) {
-  if (id === 'user' || id === (w.playAs || 'self')) return w.stats;
+  if (id === 'user' || id === meId(w)) return w.stats;
   w.charStats ||= {};
-  return (w.charStats[id] ||= seedStats(getChar(id)));
+  const st = (w.charStats[id] ||= seedStats(getChar(id)));
+  if (w.dead) capHappiness(w, id, st, true); // grieving someone, even if their stats were made up just now
+  return st;
 }
 
 // Put away the stats of who you were and take out the stats of who you become.
@@ -699,7 +740,7 @@ function setPlayAs(w, charId) {
   }
   w.playAs = charId;
   w.user = charId ? playAsIdentity(getChar(charId, w), undefined, charRole(w, charId)) : { ...(w.selfUser || w.user), persona: '', verified: false };
-  if (w.stats && w.dead) capHappiness(w); // whoever you are now may be grieving someone
+  if (w.stats && w.dead) capHappiness(w, undefined, undefined, true); // whoever you are now may be grieving someone
 }
 
 // Keep the copied identity up to date if the character was edited.

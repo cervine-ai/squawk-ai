@@ -179,6 +179,7 @@ const Life = (() => {
       v = Math.round(v) || Math.sign(v);
       const before = w.stats[k];
       w.stats[k] = clamp(before + v, 0, 100);
+      if (k === 'happiness') capHappiness(w); // grief: never above its cap
       if (w.stats[k] !== before) stats[k] = w.stats[k] - before;
     }
     const f = w.user.followers || 0;
@@ -298,7 +299,7 @@ const Life = (() => {
     const priv = trigger.kind === 'dm' || trigger.kind === 'group';
     const pub = trigger.kind !== 'event' && !priv; // only public squawks move clout and fame
     if (!priv) w.stats.clout = clamp(w.stats.clout + clamp(Math.round(sum / 8), -3, 3), 0, 100);
-    w.stats.happiness = clamp(w.stats.happiness + clamp(Math.round(sum / 10), -2, 2), 0, 100);
+    w.stats.happiness = clamp(w.stats.happiness + clamp(Math.round(sum / 10), -2, 2), 0, happinessMax(w));
     const fm = w.fame;
     if (pub) {
       if (sum <= -5) { fm.negStreak++; fm.posStreak = 0; } else if (sum >= 5) { fm.posStreak++; fm.negStreak = 0; }
@@ -517,11 +518,13 @@ function fxHTML(w, res, extra = []) {
   return chips.length ? `<div class="fx-row">${chips.join('')}</div>` : '<p class="muted">Nothing much changed.</p>';
 }
 
+// Your own stats show the cap grief puts on your happiness.
 function statBarsHTML(w, compact = false, stats = w.stats) {
+  const grief = stats === w.stats && griefOf(w), lost = grief && getChar(grief.charId, w);
   return `<div class="stats ${compact ? 'compact' : ''}">${STATS.map((x) => {
-    const v = Math.round(stats[x.k] ?? 0);
-    return `<div class="stat"><span class="stat-l">${x.label}</span><div class="stat-track"><i style="width:${v}%;background:${x.color}"></i></div><b>${v}%</b></div>`;
-  }).join('')}</div>`;
+    const v = Math.round(stats[x.k] ?? 0), cap = x.k === 'happiness' && grief ? grief.cap : null;
+    return `<div class="stat"><span class="stat-l">${x.label}</span><div class="stat-track">${cap != null ? `<s class="stat-cap" style="left:${cap}%"></s>` : ''}<i style="width:${v}%;background:${x.color}"></i></div><b>${v}%</b></div>`;
+  }).join('')}${lost && !compact ? `<small class="grief-note">${I.candle}<span>Grieving ${esc(lost.name)}: your happiness can't go above ${grief.cap}% while they're gone.</span></small>` : ''}</div>`;
 }
 
 function traitChipsHTML(w) {

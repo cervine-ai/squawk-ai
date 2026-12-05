@@ -244,7 +244,10 @@ const Society = (() => {
     for (const f of openFavors(w)) if (f.charId === charId) f.status = 'void';
     if (w.pendingCard?.charId === charId) w.pendingCard = null;
     happen(w, `${c.name} died. ${w.dead[charId].cause}`);
-    w.log.push({ id: uid(), createdAt: Date.now(), kind: 'death', label: you ? `You died as ${c.name}` : `${c.name} died`, text: w.dead[charId].cause, as: w.playAs || null, entries: [], followers: 0, read: false, quiet: true, deathOf: charId, from });
+    // Losing someone close to you caps your happiness while they're gone (see griefOf).
+    const grief = you ? 0 : capHappiness(w);
+    if (grief) w.dead[charId].grief = { me: meId(w), fell: grief };
+    w.log.push({ id: uid(), createdAt: Date.now(), kind: 'death', label: you ? `You died as ${c.name}` : `${c.name} died`, text: w.dead[charId].cause, as: w.playAs || null, entries: [], followers: 0, stats: grief ? { happiness: -grief } : {}, read: false, quiet: true, deathOf: charId, from });
     if (you) {
       // What you were in the middle of is over. Events you died in (force: the Danger Zone, which
       // asks the AI nothing) are wrapped up first, as you were; then you're yourself again.
@@ -262,7 +265,7 @@ const Society = (() => {
       else { left = 1; after(); }
     }
     Store.save();
-    if (!you) say(w, `${c.name} has died.`, 'error');
+    if (!you) say(w, `${c.name} has died.${griefOf(w)?.charId === charId ? ` Losing them hurts: your happiness can't go above ${griefOf(w).cap}% while they're gone.` : ''}`, 'error');
     // The people closest to them say something.
     const close = relsOf(w, charId).filter((x) => canMeet(w, x.other.id) && x.rel.score > -20).slice(0, 2);
     for (const { other } of close) Engine.post(w.id, other.id, `${c.name} (@${c.handle}) just died: ${w.dead[charId].cause} Squawk about it, true to how you felt about them.`);
@@ -394,6 +397,7 @@ Use an empty list when nobody died, and whenever you are not sure.` },
       if (!from || d.from !== from) continue;
       const c = getChar(id);
       delete w.dead[id];
+      if (d.grief?.me === meId(w)) { w.stats.happiness = Math.min(100, w.stats.happiness + d.grief.fell); capHappiness(w); } // that grief never happened
       w.log = w.log.filter((l) => !(l.kind === 'death' && l.deathOf === id && l.from === from));
       w.happenings = w.happenings.filter((h) => !(h.at >= d.at && c && h.text.startsWith(`${c.name} died.`)));
       if (d.you && !w.playAs) setPlayAs(w, id); // you were playing them

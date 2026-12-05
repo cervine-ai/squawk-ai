@@ -3,6 +3,11 @@
 // uses it as the release notes, and the app shows it once after updating.
 
 const CHANGELOG = [
+  { v: '1.24.0', date: '2026-12-05', title: 'Grief', items: [
+    'Losing someone close hurts. When a character dies, your happiness can\'t go above a cap for as long as they\'re dead, and the closer you were, the lower it is: about 70% if they felt +20% about you, 60% at +50%, 50% at +80%, and lower still beyond that.',
+    'What you were to each other counts too: friends cap it at 70% or lower, best friends at 60%, lovers at 50%.',
+    'Your stats show the cap on the Happiness bar, with who you\'re grieving. Bring them back and it lifts.',
+  ] },
   { v: '1.23.0', date: '2026-12-05', title: 'Delete unfinished events', items: [
     'Delete an event or quest you haven\'t finished: use the bin in its top bar, or next to it under Unfinished when you start a new event. It\'s gone as if it never happened, and anyone who died in it is alive again.',
     'When the character you play dies in an event or quest, it ends right there: it wraps up, everyone in it remembers what happened, and then you see the "You died" screen.',

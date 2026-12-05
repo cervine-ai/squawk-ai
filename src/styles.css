@@ -1224,3 +1224,11 @@ input[type=date] { color-scheme: dark; color: var(--text); font: inherit; }
 .ev-cont-row { display: flex; align-items: center; gap: 6px; }
 .ev-cont-row > .ev-cont { flex: 1; min-width: 0; }
 .icon-btn.ev-del:not(:disabled):hover { color: var(--bad-text); }
+
+/* ---------- v1.24: grief caps your happiness ---------- */
+.stat-track { position: relative; }
+.stat-cap { position: absolute; top: 0; bottom: 0; right: 0; z-index: 1; text-decoration: none;
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 35%, transparent) 0 3px, transparent 3px 6px);
+  border-left: 2px solid var(--bad-text); }
+.grief-note { display: flex; gap: 8px; align-items: flex-start; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.grief-note .ic { flex: none; width: 16px; height: 16px; color: var(--bad-text); }

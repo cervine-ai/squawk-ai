@@ -571,6 +571,42 @@ function playAsIdentity(c, followers, role = '') {
     persona: [c.personality, role && `In this world: ${role}`].filter(Boolean).join(' '), verified: Boolean(c.verified), followers: followers ?? c.followers ?? 0 };
 }
 
+// ---------- grief ----------
+// Losing someone close caps your happiness for as long as they're dead (bring them back and it
+// lifts). The closer they were, the lower the cap: +20% → at most 70%, +50% → 60%, +80% → 50%, and
+// on in between and beyond (about 43% at +100%). Closeness is how they felt about you, or at least
+// what you were: friends count as +20%, best friends +50%, lovers +80%.
+const GRIEF_FLOORS = [
+  [/lover|dating|partner|couple|married|spouse|girlfriend|boyfriend|wife|husband|sweetheart/i, 80],
+  [/best ?friend/i, 50],
+  [/friend/i, 20],
+];
+function closenessTo(w, charId, me = meId(w)) {
+  let c = w.bonds?.[charId] ? bondOf(w, charId).affinity : 0;
+  if (me !== 'self') c = Math.max(c, w.charRels?.[dmKey(me, charId)]?.score ?? -100); // playing someone: what their lives made of them
+  const name = relationshipOf(w, charId, me)?.name || '';
+  const floor = GRIEF_FLOORS.find(([re]) => re.test(name));
+  return floor ? Math.max(c, floor[1]) : c;
+}
+const griefCapFor = (closeness) => (closeness < 20 ? 100 : Math.round(70 - (Math.min(closeness, 100) - 20) / 3));
+// The lowest cap of everyone you (whoever you play) have lost: { cap, charId }, or null.
+function griefOf(w, me = meId(w)) {
+  let worst = null;
+  for (const id of Object.keys(w.dead || {})) {
+    if (id === me || !w.characterIds.includes(id)) continue;
+    const cap = griefCapFor(closenessTo(w, id, me));
+    if (cap < 100 && (!worst || cap < worst.cap)) worst = { cap, charId: id };
+  }
+  return worst;
+}
+const happinessMax = (w) => griefOf(w)?.cap ?? 100;
+// Brings your happiness down to the cap; returns how much it fell.
+function capHappiness(w) {
+  const before = w.stats.happiness;
+  w.stats.happiness = Math.min(before, happinessMax(w));
+  return before - w.stats.happiness;
+}
+
 // ---------- stats per person ----------
 // w.stats belong to whoever you play right now ('self' or a character); everyone else's are kept
 // in w.charStats. A character you haven't played yet gets stats made up from who they are.
@@ -655,6 +691,7 @@ function setPlayAs(w, charId) {
   }
   w.playAs = charId;
   w.user = charId ? playAsIdentity(getChar(charId, w), undefined, charRole(w, charId)) : { ...(w.selfUser || w.user), persona: '', verified: false };
+  if (w.stats && w.dead) capHappiness(w); // whoever you are now may be grieving someone
 }
 
 // Keep the copied identity up to date if the character was edited.

@@ -575,7 +575,8 @@ function playAsIdentity(c, followers, role = '') {
 // Losing someone close caps your happiness for as long as they're dead (bring them back and it
 // lifts). The closer they were, the lower the cap: +20% → at most 70%, +50% → 60%, +80% → 50%, and
 // on in between and beyond (about 43% at +100%). Closeness is how they felt about you, or at least
-// what you were: friends count as +20%, best friends +50%, lovers +80%.
+// what you were: friends count as +20%, best friends +50%, lovers +80%. Mourning and meditating
+// ease it: each raises the cap (w.dead[id].healed, per mourner) until it's gone.
 const GRIEF_FLOORS = [
   [/lover|dating|partner|couple|married|spouse|girlfriend|boyfriend|wife|husband|sweetheart/i, 80],
   [/best ?friend/i, 50],
@@ -589,17 +590,24 @@ function closenessTo(w, charId, me = meId(w)) {
   return floor ? Math.max(c, floor[1]) : c;
 }
 const griefCapFor = (closeness) => (closeness < 20 ? 100 : Math.round(70 - (Math.min(closeness, 100) - 20) / 3));
-// The lowest cap of everyone you (whoever you play) have lost: { cap, charId }, or null.
-function griefOf(w, me = meId(w)) {
-  let worst = null;
-  for (const id of Object.keys(w.dead || {})) {
-    if (id === me || !w.characterIds.includes(id)) continue;
-    const cap = griefCapFor(closenessTo(w, id, me));
-    if (cap < 100 && (!worst || cap < worst.cap)) worst = { cap, charId: id };
-  }
-  return worst;
+// Everyone you (whoever you play) are grieving, lowest cap first: [{ cap, charId }].
+function griefsOf(w, me = meId(w)) {
+  return Object.keys(w.dead || {}).filter((id) => id !== me && w.characterIds.includes(id))
+    .map((id) => ({ cap: Math.min(100, griefCapFor(closenessTo(w, id, me)) + (w.dead[id].healed?.[me] || 0)), charId: id }))
+    .filter((g) => g.cap < 100).sort((a, b) => a.cap - b.cap);
 }
+// The grief that caps your happiness: { cap, charId }, or null.
+const griefOf = (w, me = meId(w)) => griefsOf(w, me)[0] || null;
 const happinessMax = (w) => griefOf(w)?.cap ?? 100;
+// Eases your grief for someone (or everyone, with no id) by `points` of cap. Returns what changed:
+// [{ charId, from, to }] (to is 100 once it's gone).
+function easeGrief(w, points, charId = null, me = meId(w)) {
+  return griefsOf(w, me).filter((g) => !charId || g.charId === charId).map((g) => {
+    const d = w.dead[g.charId];
+    (d.healed ||= {})[me] = (d.healed[me] || 0) + points;
+    return { charId: g.charId, from: g.cap, to: griefsOf(w, me).find((x) => x.charId === g.charId)?.cap ?? 100 };
+  });
+}
 // Brings your happiness down to the cap; returns how much it fell.
 function capHappiness(w) {
   const before = w.stats.happiness;

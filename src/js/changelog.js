@@ -3,6 +3,10 @@
 // uses it as the release notes, and the app shows it once after updating.
 
 const CHANGELOG = [
+  { v: '1.25.0', date: '2026-12-05', title: 'Mourning', items: [
+    'A new activity, Mourn, shows up in Life → Activities once someone in the world has died. Pick who to mourn, then mourn alone or with someone who misses them too.',
+    'Mourning eases grief: the cap on your happiness goes up each time, more when you mourn with someone who was close to them, until you\'ve made peace with it. Meditating eases it a little too.',
+  ] },
   { v: '1.24.0', date: '2026-12-05', title: 'Grief', items: [
     'Losing someone close hurts. When a character dies, your happiness can\'t go above a cap for as long as they\'re dead, and the closer you were, the lower it is: about 70% if they felt +20% about you, 60% at +50%, 50% at +80%, and lower still beyond that.',
     'What you were to each other counts too: friends cap it at 70% or lower, best friends at 60%, lovers at 50%.',

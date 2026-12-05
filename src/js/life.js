@@ -66,7 +66,9 @@ const ACTIVITIES = [
   { k: 'study', label: 'Study', desc: 'Smarts.', focus: 'mostly smarts; it can be boring' },
   { k: 'doctor', label: 'See a doctor', desc: 'Health.', focus: 'mostly health; it may bring bad news' },
   { k: 'work', label: 'Work a shift', desc: 'Earn some money. Can be tiring.', focus: 'earning money; it can be tiring, boring or stressful', earns: true },
-  { k: 'meditate', label: 'Meditate', desc: 'Happiness and calm.', focus: 'happiness and a little health' },
+  { k: 'meditate', label: 'Meditate', desc: 'Happiness and calm. Eases grief a little.', focus: 'happiness and a little health', eases: 4 },
+  // Only while someone in the world is dead. Pick who to mourn, alone or with someone who misses them too.
+  { k: 'mourn', label: 'Mourn', desc: 'Remember someone you lost, alone or with someone who misses them too. Eases grief.', focus: 'grief and remembering; it is sad and tender, and it slowly lifts happiness', eases: 10, mourn: true },
   { k: 'date', label: 'Go on a date', desc: 'Pick someone. Feelings can soar or crash.', focus: "happiness and how the date feels about the player", needsChar: true },
   { k: 'stunt', label: 'Try to go viral', desc: 'Pull a stunt. Big clout or big embarrassment.', focus: 'a risky stunt for attention: clout and followers swing big either way', risky: true },
 ];
@@ -353,22 +355,31 @@ const Life = (() => {
 
   // ---------- activities and relationship actions ----------
 
-  async function doActivity(worldId, k, charId) {
+  // lostId: who you mourn (Mourn only).
+  async function doActivity(worldId, k, charId, lostId = null) {
     const w = getWorld(worldId), a = ACTIVITIES.find((x) => x.k === k), c = charId ? getChar(charId) : null;
+    const lost = a.mourn ? getChar(lostId) : null;
+    if (a.mourn && (!lost || !isDead(w, lost.id))) throw new Error('There is nobody to mourn.');
     const repeat = Date.now() - (w.activityLog[k] || 0) < 30 * 60_000;
+    const what = lost ? `Mourn ${lost.name}${c ? ` with ${c.name}` : ''}` : a.label + (c ? ` with ${c.name}` : '');
     const have = cashOf(w, 'user');
     const money = a.earns ? ` They have ${fmtCash(w, have)} now.` : '';
     const cashKey = a.earns ? ', "cash": what they earn for the shift, a positive number that fits the pay in this world' : '';
     const j = await Engine.json([
       { role: 'system', content: lifeSystem(w, c) },
-      { role: 'user', content: `The player chooses this activity: ${a.label}${c ? ` with ${c.name} (@${c.handle})` : ''}. It affects ${a.focus}.${money}${repeat ? ' They did this very recently too, so it feels less fresh.' : ''}\n\nWrite what happens and how it affects them. Money here is called ${currencyName(w)}. Return JSON:\n{"story": "2-4 sentences, second person, present tense, specific to this world${c ? ` and to ${c.name}` : ''}", "effects": ${effectsShape}, "followers": 0${cashKey}${c ? `, "feeling": 0, "status": "${c.name}'s new Squawk status, max 8 words", "thought": "${c.name}'s private thought about the player, max 20 words, first person"` : ''}, "achievement": ""}\nEffects are integers from -15 to 15${a.risky ? '; this is a gamble, so they swing big either way' : ', mostly between -5 and 8'}. followers is usually 0 or small${a.risky ? ' (it can be large, positive or negative, for this stunt)' : ''}.${c ? ` feeling (-20 to 20) is how ${c.name}'s feelings toward the player change.` : ''}` },
+      { role: 'user', content: `The player chooses this activity: ${lost ? `mourning ${lost.name} (@${lost.handle}), who died: ${w.dead[lost.id].cause}${c ? ` They mourn together with ${c.name} (@${c.handle}), who misses ${lost.name} too.` : ' They mourn alone.'}` : `${a.label}${c ? ` with ${c.name} (@${c.handle})` : ''}.`} It affects ${a.focus}.${money}${repeat ? ' They did this very recently too, so it feels less fresh.' : ''}\n\nWrite what happens and how it affects them. Money here is called ${currencyName(w)}. Return JSON:\n{"story": "2-4 sentences, second person, present tense, specific to this world${c ? ` and to ${c.name}` : ''}", "effects": ${effectsShape}, "followers": 0${cashKey}${c ? `, "feeling": 0, "status": "${c.name}'s new Squawk status, max 8 words", "thought": "${c.name}'s private thought about the player, max 20 words, first person"` : ''}, "achievement": ""}\nEffects are integers from -15 to 15${a.risky ? '; this is a gamble, so they swing big either way' : ', mostly between -5 and 8'}. followers is usually 0 or small${a.risky ? ' (it can be large, positive or negative, for this stunt)' : ''}.${c ? ` feeling (-20 to 20) is how ${c.name}'s feelings toward the player change.` : ''}` },
     ]);
     w.activityLog[k] = Date.now();
     w.counters[k] = (w.counters[k] || 0) + 1;
     const story = str(j.story, 900);
     j.cash = a.earns ? Math.max(1, num(j.cash, 0, 1e9)) : 0;
-    const res = apply(w, j, { kind: 'activity', label: a.label + (c ? ` with ${c.name}` : ''), text: story, charId: c?.id, damp: repeat, status: str(j.status, 70), thought: str(j.thought, 220) });
-    return { title: a.label + (c ? ` with ${c.name}` : ''), story, res };
+    // Grief eases first, so the happiness this brings can go past the old cap. Mourning with someone
+    // who misses them too helps most; doing it again right away, less.
+    const eased = a.eases ? easeGrief(w, Math.round((a.eases + (lost && c ? 5 : 0)) * (repeat ? 0.5 : 1)), lost?.id) : [];
+    if (lost && c) Society.remember(w, c.id, `${w.user.name} mourned ${lost.name} together with them`, 'event');
+    const res = apply(w, j, { kind: 'activity', label: what, text: story, charId: c?.id, damp: repeat, status: str(j.status, 70), thought: str(j.thought, 220), inPerson: !lost }); // a story about a death isn't a new one
+    const note = eased.map((e) => e.to >= 100 ? `You've made peace with losing ${getChar(e.charId)?.name}.` : `Your grief for ${getChar(e.charId)?.name} eases: your happiness can go up to ${e.to}% now (was ${e.from}%).`).join(' ');
+    return { title: what, story, res, note };
   }
 
   // how: the player's own words for how they do it (optional).
@@ -586,7 +597,7 @@ function activitiesHTML(w) {
     <div class="act-grid">
       <button class="act-card nap-card" data-act="life-nap" ${busy ? 'disabled' : ''}>
         <b>${I.moon}Take a nap</b><small>Sleep until tomorrow (day ${worldDay(w) + 1}). Rested, and everything feels fresh.</small>
-      </button>${ACTIVITIES.map((a) => `
+      </button>${ACTIVITIES.filter((a) => !a.mourn || lostIn(w).length).map((a) => `
       <button class="act-card ${busy === a.k ? 'loading' : ''}" data-act="life-do" data-k="${a.k}" ${busy ? 'disabled' : ''}>
         <b>${a.earns ? I.cash : ''}${esc(a.label)}</b><small>${esc(a.desc)}${a.earns ? ` You have ${esc(fmtCash(w, cashOf(w, 'user')))}.` : ''}</small>
       </button>`).join('')}</div>`;
@@ -689,9 +700,42 @@ function maybeCardAfter(w) {
 
 ACTIONS['ltab'] = (el) => { S.route.ltab = el.dataset.tab; refreshWorld(); };
 
+// The characters of this world who are dead (not the one you play).
+const lostIn = (w) => allChars(w).filter((c) => isDead(w, c.id));
+
+// Mourn: who you mourn (if more than one is gone), then alone or with someone who misses them too.
+function mournPick(w, el) {
+  const lost = lostIn(w);
+  const lostId = el.dataset.lost || (lost.length === 1 ? lost[0].id : null);
+  const grief = (id) => griefsOf(w).find((g) => g.charId === id);
+  if (!lostId) {
+    return openModal(`<div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>Mourn who?</h2></div>
+      <div class="modal-body"><div class="play-grid">${lost.map((c) => `<button class="play-card" data-act="life-do" data-k="mourn" data-lost="${c.id}">${avatarHTML(c, 44)}<span><b>${esc(c.name)}</b><small>${grief(c.id) ? `Your happiness: at most ${grief(c.id).cap}%` : esc(w.dead[c.id].cause)}</small></span></button>`).join('')}</div></div>`);
+  }
+  const c = getChar(lostId);
+  const missed = worldChars(w).filter((x) => !Life.blocked(w, x.id))
+    .map((x) => ({ x, r: Society.relOf(w, x.id, lostId) })).filter(({ r }) => r && r.score >= 10).sort((p, q) => q.r.score - p.r.score);
+  openModal(`<div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>Mourn ${esc(c.name)}</h2></div>
+    <div class="modal-body">
+      <p class="muted">${grief(lostId) ? `Losing them caps your happiness at ${grief(lostId).cap}%. Mourning eases it, most of all with someone who misses them too.` : 'Remember them, alone or with someone who misses them too.'}</p>
+      <div class="play-grid">
+        <button class="play-card" data-act="life-do" data-k="mourn" data-lost="${lostId}" data-with="">${I.candle}<span><b>Alone</b><small>A quiet moment to remember them</small></span></button>
+        ${missed.map(({ x, r }) => `<button class="play-card" data-act="life-do" data-k="mourn" data-lost="${lostId}" data-with="${x.id}">${avatarHTML(x, 44)}<span><b>With ${esc(x.name)}</b><small>${esc(relLabel(r.kind) || 'Close')} · ${r.score > 0 ? '+' : ''}${r.score}</small></span></button>`).join('')}
+      </div>
+      ${missed.length ? '' : `<p class="muted">Nobody else here was close to ${esc(c.name)}.</p>`}
+    </div>`);
+}
+
 ACTIONS['life-do'] = (el) => {
   const w = curWorld(), a = ACTIVITIES.find((x) => x.k === el.dataset.k);
   if (!a) return;
+  if (a.mourn) {
+    if (!lostIn(w).length) return toast('There is nobody to mourn.');
+    if (!el.dataset.lost || el.dataset.with === undefined) return mournPick(w, el);
+    const lost = getChar(el.dataset.lost), withId = el.dataset.with || null;
+    S.lifeBusy = a.k;
+    return runLife(`Mourning ${lost.name}…`, () => Life.doActivity(w.id, a.k, withId, lost.id));
+  }
   const chars = worldChars(w).filter((c) => !Life.blocked(w, c.id));
   let charId = el.dataset.char || null;
   if (a.needsChar && !charId) {

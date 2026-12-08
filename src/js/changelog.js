@@ -3,6 +3,9 @@
 // uses it as the release notes, and the app shows it once after updating.
 
 const CHANGELOG = [
+  { v: '1.27.1', date: '2026-12-08', title: 'The world waits', items: [
+    'The world pauses while you\'re in an event: from setting one up to playing it out, nobody else posts, replies, messages you or moves their life along. It all picks up again when you close the event or it ends.',
+  ] },
   { v: '1.27.0', date: '2026-12-08', title: 'Branches', items: [
     'Branch the story: World settings → Branches makes a copy of the world as it is now, so you can play out another version of what\'s happening while the original stays as it was.',
     'Pick which branch you play from the main menu: Branches sits next to Edit and Export on each world. You can branch from there too, or delete a branch you\'re done with.',

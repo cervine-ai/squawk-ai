@@ -115,6 +115,15 @@ function emit(type, p) {
 
 const IDLE_LIMIT = 10 * 60_000; // stop spending API calls when nobody is around
 
+// While the event sheet is open on the new-event setup or an unfinished event, the rest of the
+// world holds still; it picks up again when the sheet closes or the event ends.
+function eventHolds() {
+  if (S.route.screen !== 'world' || !$('#modal-root .modal.event-modal')) return false;
+  if (!S.eventId) return true;
+  const ev = curWorld()?.events.find((e) => e.id === S.eventId);
+  return Boolean(ev && !ev.done);
+}
+
 const Activity = {
   timer: null,
   worldId: null,
@@ -138,6 +147,7 @@ const Activity = {
     const onScreen = window.squawk.mobile ? document.visibilityState === 'visible' : document.hasFocus();
     const active = onScreen && Date.now() - S.lastInteraction < IDLE_LIMIT;
     const w = getWorld(this.worldId);
+    if (eventHolds()) return this.schedule();
     if (active && w && budgetLeft(w) && Engine.idle()) await Engine.tick(this.worldId, { auto: true });
     else if (w && !budgetLeft(w) && S.route.screen === 'world') refreshWorld();
     this.schedule();

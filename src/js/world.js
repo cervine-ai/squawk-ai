@@ -470,9 +470,9 @@ function sideHTML(w) {
       : `<p class="muted">${esc(p.name)} · ${esc(p.model)}${p.vision ? ' · sees images' : ''}</p>`;
   return `
     <section class="side-card">
-      <div class="side-world" style="--c:${esc(w.color)}">${w.banner ? `<img class="side-banner" src="${w.banner}" alt="">` : ''}${worldIconHTML(w, 40)}<h3>${esc(w.name)}</h3></div>
+      <div class="side-world" style="--c:${esc(w.color)}">${w.banner ? `<img class="side-banner" src="${w.banner}" alt="">` : ''}${worldIconHTML(w, 40)}<h3>${esc(w.name)}${isBranched(w) ? `<small class="side-branch">${I.branch}${esc(w.branch.name)}</small>` : ''}</h3></div>
       <p class="side-desc">${esc(w.description || 'No description.')}</p>
-      <button class="btn sm event-btn" data-act="event" ${chars.length ? '' : 'disabled'}>${I.sparkle}<span>Start an event</span></button>
+      <button class="btn sm event-btn" data-act="event">${I.sparkle}<span>Start an event</span></button>
     </section>
     <section class="side-card">
       <h3>World activity</h3>
@@ -485,7 +485,9 @@ function sideHTML(w) {
     ${t.length ? `<section class="side-card"><h3>Trends in ${esc(w.name)}</h3>${t.map((x) => `<div class="trend" data-act="hashtag" data-tag="${esc(x.tag)}"><b>#${esc(x.tag)}</b><span class="muted">${x.n} squawk${x.n === 1 ? '' : 's'}</span></div>`).join('')}</section>` : ''}
     <section class="side-card">
       <h3>Who's here</h3>
-      ${chars.map((c) => charRow(w, c)).join('') || '<p class="muted">No characters yet.</p>'}
+      ${chars.map((c) => charRow(w, c)).join('') || (everyoneDied(w)
+        ? `<p class="muted">Everyone here has died. You can only play as yourself now, or add other characters.</p><button class="btn ghost sm" data-act="add-chars" data-id="${w.id}">${I.plus}<span>Add characters</span></button>`
+        : '<p class="muted">No characters yet.</p>')}
       ${worldNpcs(w).length ? `<div class="muted npc-line"><span class="stack">${worldNpcs(w).slice(0, 5).map((n) => avatarHTML(n, 22, true)).join('')}</span> + ${worldNpcs(w).length} NPCs</div>` : ''}
       <button class="link-btn" data-act="edit-world" data-id="${w.id}">Manage characters</button>
     </section>

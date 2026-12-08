@@ -109,8 +109,30 @@ function newSociety() {
 const WORLD_STATE_KEYS = [
   'squawks', 'notifications', 'lastOpened', 'dms', 'events', 'relationships', 'autoDm', 'aiSinceUser', 'bonds', 'log',
   'stats', 'achievements', 'worldAchievements', 'counters', 'blocked', 'fame', 'pendingCard', 'news', 'lastNewsAt', 'activityLog',
-  'charStats', 'notificationsBy', 'stories', 'charEdits', ...Object.keys(newSociety()),
+  'charStats', 'notificationsBy', 'stories', 'charEdits', 'branch', ...Object.keys(newSociety()),
 ];
+
+// ---------- branches ----------
+// A branch is a copy of a world as it is at that moment, to play out another version of the story.
+// The copies of one world share w.branch.root (the first world's id) and each has a name. The main
+// menu shows one card per story: the branch played last (Branches picks another).
+const branchRoot = (w) => w.branch?.root || w.id;
+const branchesOf = (w) => Store.data.worlds.filter((x) => branchRoot(x) === branchRoot(w));
+const shownBranch = (w) => branchesOf(w).reduce((a, b) => ((b.lastOpened || b.createdAt) > (a.lastOpened || a.createdAt) ? b : a));
+const isBranched = (w) => branchesOf(w).length > 1;
+
+function branchWorld(w, name) {
+  w.branch ||= { root: w.id, name: 'Main', at: w.createdAt };
+  Undo.clear(w); // undoing past this would drop its branch name
+  const copy = structuredClone(w);
+  copy.id = uid();
+  copy.branch = { root: w.branch.root, name: String(name || '').trim().slice(0, 40) || `Branch ${branchesOf(w).length}`, at: Date.now() };
+  copy.lastOpened = Date.now(); // the one in use now
+  for (const e of copy.events) e.busy = false;
+  Store.data.worlds.push(copy);
+  Store.save();
+  return copy;
+}
 
 function seedData() {
   const edgar = newCharacter({
@@ -297,6 +319,8 @@ const canSeeImages = () => Boolean(activeProvider()?.vision);
 const allChars = (w) => w.characterIds.filter((id) => id !== w.playAs).map((id) => getChar(id, w)).filter(Boolean);
 const isDead = (w, id) => Boolean(w.dead?.[id]);
 const worldChars = (w) => allChars(w).filter((c) => !isDead(w, c.id));
+// The world had characters and every one of them has died: you can only be yourself (or add more).
+const everyoneDied = (w) => w.characterIds.some((id) => getChar(id)) && w.characterIds.every((id) => !getChar(id) || isDead(w, id));
 const worldNpcs = (w) => (w.npcEnabled ? w.npcs : []);
 const worldActors = (w) => [...worldChars(w), ...worldNpcs(w)];
 // A character or NPC of this world, by id.

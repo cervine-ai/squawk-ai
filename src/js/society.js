@@ -264,7 +264,7 @@ const Society = (() => {
       else { left = 1; after(); }
     }
     Store.save();
-    if (!you) say(w, `${c.name} has died.${griefOf(w)?.charId === charId ? ` Losing them hurts: your happiness can't go above ${griefOf(w).cap}% while they're gone.` : ''}`, 'error');
+    if (!you) say(w, `${c.name} has died.${griefOf(w)?.charId === charId ? ` Losing them hurts: your happiness can't go above ${griefOf(w).cap}% while they're gone.` : ''}${everyoneDied(w) ? ' Nobody else is left: add characters from Who\'s here.' : ''}`, 'error');
     // The people closest to them say something.
     const close = relsOf(w, charId).filter((x) => canMeet(w, x.other.id) && x.rel.score > -20).slice(0, 2);
     for (const { other } of close) Engine.post(w.id, other.id, `${c.name} (@${c.handle}) just died: ${w.dead[charId].cause} Squawk about it, true to how you felt about them.`);
@@ -1056,7 +1056,7 @@ function youDiedModal(worldId, charId) {
     </div>
     <div class="modal-foot died-foot">
       ${revives ? `<button class="btn ghost sm" data-act="revive-open" data-id="${c.id}">${I.sparkle}<span>Bring them back</span></button>` : ''}
-      ${worldChars(w).length ? `<button class="btn ghost sm" data-act="died-switch">Play as someone else</button>` : ''}
+      ${worldChars(w).length ? `<button class="btn ghost sm" data-act="died-switch">Play as someone else</button>` : everyoneDied(w) ? `<button class="btn ghost sm" data-act="add-chars" data-id="${w.id}">${I.plus}<span>Add characters</span></button>` : ''}
       <button class="btn primary sm" data-act="modal-close">OK</button>
     </div>`);
 }

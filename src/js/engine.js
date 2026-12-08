@@ -986,6 +986,26 @@ ${ev.premise}
     role: { label: 'place in this world', spec: '2-3 sentences, third person, on who they are in this world: their job or standing here, where they fit in, and how this world shapes them, true to who they are', max: 1000 },
   };
 
+  // "Write my own": the player's rough setup for an event, rewritten into full prose about as long
+  // as a Surprise me opening, keeping everything they wrote.
+  async function enhancePremise(worldId, text, castIds = []) {
+    const w = getWorld(worldId), u = w.user;
+    const cast = castIds.map((id) => getChar(id, w)).filter(Boolean);
+    const out = await raw([
+      { role: 'system', content: [
+        `You help a player write the setup for an in-person scene they are about to play in "${w.name}", a world in Squawk, a social-network roleplay app. ${w.description || ''}`,
+        w.rules?.trim() && `World rules:\n${w.rules.trim()}`,
+        `The player is ${u.name} (@${u.handle})${u.bio ? `: ${u.bio}` : ''}.${u.persona ? ` They are playing this character: ${u.persona}` : ''}`,
+        cast.length ? `With them in the scene: ${cast.map((c) => `${c.name} (@${c.handle})${c.bio ? `: ${c.bio}` : ''}`).join('; ')}.` : 'They go on their own, though they may meet strangers and locals.',
+        `Output only the setup itself: no title, no label, no quotes, no notes.\n\n${HUMAN_RULES}`,
+      ].filter(Boolean).join('\n\n') },
+      { role: 'user', content: `The player's setup for the scene:\n---\n${text}\n---\n\nRewrite it as vivid, specific prose of 70–140 words (if theirs is already longer, keep its length): where they are, what's going on, the mood, and what they want to happen. Keep every fact, name, action and intention they wrote, and their point of view (if they wrote "I", keep "I"). Add only detail that fits this world and the people in it. Don't play out the scene or decide how it ends: it's the setup, not the story.` },
+    ], 0.8);
+    const premise = humanize(out).replace(/^\s*\**\s*(setup|scene)\s*\**\s*:\s*/i, '').replace(/^"|"$/g, '').trim();
+    if (!premise) throw new Error('The AI returned nothing. Try again.');
+    return premise.slice(0, 2000);
+  }
+
   async function characterField(seed, worldHint, key, current = '') {
     const f = CHAR_FIELDS[key];
     if (!f) throw new Error('Nothing to write there.');
@@ -1034,7 +1054,7 @@ ${ev.premise}
     onUserSquawk, tick, wake, regenerate, test, typingIn,
     replyToDm, startDm, sendDm, watchEvent, describeRelationship, systemPrompt, raw,
     startEvent, addToEvent, actInEvent, endEvent, deleteEvent, inCast, castOf, regenEventTurn, ensureNpcs, react,
-    genStory, commentOnStory, generateCharacter, characterField, generateWorld,
+    genStory, commentOnStory, generateCharacter, characterField, generateWorld, enhancePremise,
     idle: () => pending === 0,
   };
 })();

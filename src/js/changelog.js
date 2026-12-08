@@ -3,6 +3,13 @@
 // uses it as the release notes, and the app shows it once after updating.
 
 const CHANGELOG = [
+  { v: '1.27.0', date: '2026-12-08', title: 'Branches', items: [
+    'Branch the story: World settings → Branches makes a copy of the world as it is now, so you can play out another version of what\'s happening while the original stays as it was.',
+    'Pick which branch you play from the main menu: Branches sits next to Edit and Export on each world. You can branch from there too, or delete a branch you\'re done with.',
+    'Events → Write my own has Enhance prose with AI: it turns what you wrote into a full scene setup, as long as a Surprise me one. Undo puts yours back.',
+    'You can start an event in a world with no characters: you head out on your own.',
+    'If every character in a world dies, you play as yourself, and Add characters (in Who\'s here, the You died sheet and the play-as picker) brings others in.',
+  ] },
   { v: '1.26.0', date: '2026-12-05', title: 'Everyone grieves', items: [
     'Characters grieve too. When someone dies, everyone in the world who was close to them (friends, best friends, lovers, or just fond of them) has their happiness capped the same way yours is. Their profile shows it.',
     'Grieving characters let it show in what they squawk and say.',

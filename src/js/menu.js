@@ -21,15 +21,16 @@ function menuHTML() {
 }
 
 function worldsTab() {
-  const worlds = [...Store.data.worlds].sort((a, b) => (b.lastOpened || b.createdAt) - (a.lastOpened || a.createdAt));
+  // One card per story: the branch played last.
+  const worlds = Store.data.worlds.filter((w) => shownBranch(w) === w).sort((a, b) => (b.lastOpened || b.createdAt) - (a.lastOpened || a.createdAt));
   const cards = worlds.map((w) => {
-    const chars = worldChars(w);
+    const chars = worldChars(w), n = branchesOf(w).length;
     return `
     <div class="world-card" data-act="enter-world" data-id="${w.id}">
       <div class="world-banner" style="--c:${esc(w.color)}">${w.banner ? `<img src="${w.banner}" alt="">` : ''}</div>
       <div class="world-card-icon">${worldIconHTML(w, 56)}</div>
       <div class="world-info">
-        <h3>${esc(w.name)}</h3>
+        <h3>${esc(w.name)}${n > 1 ? `<span class="pill branch-pill">${I.branch}${esc(w.branch.name)}</span>` : ''}</h3>
         <p>${esc(w.description || 'No description yet.')}</p>
         <div class="world-meta">
           <div class="stack">${chars.slice(0, 6).map((c) => avatarHTML(c, 26)).join('')}</div>
@@ -40,6 +41,7 @@ function worldsTab() {
         <button class="btn primary sm" data-act="enter-world" data-id="${w.id}">Enter</button>
         <button class="btn ghost sm" data-act="edit-world" data-id="${w.id}">Edit</button>
         <button class="btn ghost sm" data-act="world-export" data-id="${w.id}" title="Export">${I.share}<span>Export</span></button>
+        <button class="btn ghost sm" data-act="branches-open" data-id="${w.id}" title="Branches: other versions of this story">${I.branch}<span>Branches${n > 1 ? ` · ${n}` : ''}</span></button>
       </div>
     </div>`;
   }).join('');
@@ -315,6 +317,13 @@ function worldEditHTML() {
     </section>
     ${S.route.isNew ? '' : `
     <section class="card-sec">
+      <h2>Branches</h2>
+      <p class="muted">Want to try a different version of what's happening? Branch the story: it makes a copy of this world as it is now, and you play on in the copy while the original stays as it was. Pick which branch you play from the main menu: Branches, next to Edit and Export.</p>
+      ${getWorld(d.id) && isBranched(getWorld(d.id)) ? `<p>You're in <b>${esc(getWorld(d.id).branch.name)}</b>, one of ${branchesOf(getWorld(d.id)).length} branches of this story.</p>` : ''}
+      <button class="btn ghost sm" data-act="world-branch">${I.branch}<span>Branch the story</span></button>
+      <small class="muted save-note">Changes you haven't saved in this editor aren't included.</small>
+    </section>
+    <section class="card-sec">
       <h2>Continue on another device</h2>
       <p class="muted">Saves this world and everything every character remembers into one file: squawks and replies, DMs, events and quests, feelings and thoughts, relationships, the log, your stats and the Squawk Times. Open the file on another device with <b>Import</b> on the main menu to pick up the story where you left off.</p>
       <button class="btn ghost sm" data-act="world-save" data-id="${d.id}">${I.share}<span>Save world with memories</span></button>
@@ -392,6 +401,130 @@ ACTIONS['save-world'] = () => {
   toast(S.route.isNew ? 'World created' : 'World saved', 'ok');
   if (S.route.isNew) go({ screen: 'world', worldId: w.id, view: 'home' });
   else go(S.route.back);
+};
+
+// ---------- adding characters to a world ----------
+// When everyone in a world has died (from the enter picker, the You died sheet or Who's here):
+// characters from Main menu → Characters who aren't in it yet.
+
+ACTIONS['add-chars'] = (el) => {
+  S.addChars = { worldId: el.dataset.id || curWorld()?.id, ids: [], back: S.enterPick?.worldId === el.dataset.id && $('#enter-dont-ask') ? 'enter' : null };
+  drawAddChars();
+};
+
+function drawAddChars() {
+  const w = getWorld(S.addChars.worldId), picked = S.addChars.ids;
+  const free = Store.data.characters.filter((c) => !w.characterIds.includes(c.id));
+  openModal(`<div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>Add characters to ${esc(w.name)}</h2></div>
+    <div class="modal-body">
+      ${free.length
+        ? `<p class="muted">They join the world as they are in Main menu → Characters. Say who they are here in World settings.</p>
+           <div class="play-grid">${free.map((c) => `<button class="play-card ${picked.includes(c.id) ? 'on' : ''}" data-act="add-chars-pick" data-id="${c.id}">${avatarHTML(c, 44)}<span><b>${esc(c.name)}</b><small>@${esc(c.handle)}</small></span></button>`).join('')}</div>`
+        : `<p class="muted">Every character you have is already in ${esc(w.name)}. Make a new one in Main menu → Characters, then add them here.</p>`}
+    </div>
+    <div class="modal-foot"><span class="grow"></span>
+      ${free.length ? '' : `<button class="btn ghost" data-act="add-chars-new">${I.plus}<span>New character</span></button>`}
+      <button class="btn primary" data-act="add-chars-go" ${picked.length ? '' : 'disabled'}>Add${picked.length ? ` ${picked.length}` : ''}</button>
+    </div>`);
+}
+
+ACTIONS['add-chars-pick'] = (el) => {
+  const ids = S.addChars.ids, id = el.dataset.id;
+  S.addChars.ids = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
+  drawAddChars();
+};
+
+ACTIONS['add-chars-new'] = () => { closeModal(); S.stack = []; go({ screen: 'menu', tab: 'characters' }); ACTIONS['new-char'](); };
+
+ACTIONS['add-chars-go'] = () => {
+  const { worldId, ids, back } = S.addChars, w = getWorld(worldId);
+  const added = ids.map((id) => getChar(id)).filter((c) => c && !w.characterIds.includes(c.id));
+  if (!added.length) return;
+  Undo.clear(w);
+  w.characterIds.push(...added.map((c) => c.id));
+  Store.save();
+  Society.onEnter(w); // where they are, what they want
+  toast(`${added.map((c) => c.name).join(', ')} ${added.length === 1 ? 'is' : 'are'} in ${w.name} now.`, 'ok');
+  S.addChars = null;
+  closeModal();
+  if (back === 'enter') { S.enterPick.worldId = w.id; drawEnterPicker(); }
+  else if (S.route.screen === 'world') refreshWorld();
+};
+
+// ---------- branches ----------
+// From the main menu (Branches on a world's card): pick which branch the card opens, branch the one
+// in use, or delete one. From World settings (inWorld): branch the world you're in and play on in
+// the copy, or go to another branch.
+
+ACTIONS['branches-open'] = (el) => { S.branches = { worldId: el.dataset.id, inWorld: false }; drawBranches(); };
+ACTIONS['world-branch'] = () => { S.branches = { worldId: S.draft.id, inWorld: true }; drawBranches(); };
+
+function drawBranches() {
+  const w = getWorld(S.branches.worldId);
+  if (!w) return closeModal();
+  const { inWorld } = S.branches;
+  const list = branchesOf(w).sort((a, b) => (a.branch?.at || a.createdAt) - (b.branch?.at || b.createdAt));
+  const current = inWorld ? w : shownBranch(w);
+  const rows = list.map((b) => `<div class="branch-row ${b === current ? 'on' : ''}">
+      <button class="branch-pick" data-act="branch-use" data-id="${b.id}" ${b === current ? 'disabled' : ''}>
+        <span class="branch-ic">${I.branch}</span>
+        <span><b>${esc(b.branch?.name || 'Main')}</b><small class="muted">${b.id === branchRoot(b) ? 'The original' : `Made ${esc(fullDate(b.branch.at))}`} · ${fmtCount(b.squawks.length)} squawks${b.lastOpened ? ` · played ${esc(timeAgo(b.lastOpened))}` : ''}</small></span>
+      </button>
+      ${b === current ? `<span class="pill">${inWorld ? "You're here" : 'In use'}</span>` : ''}
+      ${list.length > 1 && !(inWorld && b === w) ? `<button class="icon-btn" data-act="branch-delete" data-id="${b.id}" title="Delete this branch">${I.trash}</button>` : ''}
+    </div>`).join('');
+  const html = `
+    <div class="modal-head"><button class="icon-btn" data-act="modal-close">${I.x}</button><h2>Branches of ${esc(w.name)}</h2></div>
+    <div class="modal-body">
+      <p class="muted">Each branch is its own copy of the story, from the moment it was made. ${inWorld ? 'Pick one to go there.' : 'Enter opens the one in use: pick another to play it.'}</p>
+      <div class="branch-list">${rows}</div>
+      <h3 class="sub-h">${inWorld ? 'Branch the story here' : `Branch ${esc(current.branch?.name || 'it')}`}</h3>
+      <p class="muted">Copies ${inWorld ? 'this world' : 'the branch in use'} as it is now${inWorld ? ' and takes you into the copy' : ''}. Nothing in the original changes.</p>
+      <div class="branch-new">
+        <input id="branch-name" maxlength="40" placeholder="Name it, e.g. What if I said yes" value="">
+        <button class="btn primary sm" data-act="branch-make">${I.branch}<span>Branch</span></button>
+      </div>
+    </div>`;
+  if ($('#modal-root .modal .branch-list')) $('#modal-root .modal').innerHTML = html;
+  else openModal(html);
+}
+
+// Back in the main menu, or into a branch from World settings.
+function afterBranching(to) {
+  if (!S.branches.inWorld) { render(); return drawBranches(); }
+  S.draft = null;
+  closeModal();
+  S.stack = [];
+  go({ screen: 'world', worldId: to.id, view: 'home' });
+}
+
+ACTIONS['branch-make'] = () => {
+  const w = getWorld(S.branches.worldId);
+  const from = S.branches.inWorld ? w : shownBranch(w);
+  const copy = branchWorld(from, $('#branch-name')?.value);
+  if (!S.branches.inWorld) S.branches.worldId = copy.id;
+  toast(`Made the branch “${copy.branch.name}”${S.branches.inWorld ? ". You're playing it now." : '. Enter plays it.'}`, 'ok');
+  afterBranching(copy);
+};
+
+ACTIONS['branch-use'] = (el) => {
+  const b = getWorld(el.dataset.id);
+  if (!b) return;
+  if (!S.branches.inWorld) { b.lastOpened = Date.now(); Store.save(); S.branches.worldId = b.id; }
+  afterBranching(b);
+};
+
+ACTIONS['branch-delete'] = async (el) => {
+  const b = getWorld(el.dataset.id), back = { ...S.branches };
+  if (!b || !(await confirmBox(`Delete the branch “${b.branch?.name || 'Main'}” of ${b.name} and all ${b.squawks.length} of its squawks? This can't be undone. The other branches are kept.`))) return drawBranches();
+  const rest = branchesOf(b).filter((x) => x !== b);
+  Undo.clear(b);
+  Store.data.worlds = Store.data.worlds.filter((x) => x !== b);
+  if (rest.length === 1) delete rest[0].branch; // the only version left: no longer a branch of anything
+  Store.save();
+  S.branches = { ...back, worldId: back.worldId === b.id ? shownBranch(rest[0]).id : back.worldId };
+  render();
+  drawBranches();
 };
 
 // ---------- the Danger Zone: risky things done to a world right away ----------
@@ -1066,6 +1199,7 @@ function drawEnterPicker() {
     <div class="modal-body">
       <p class="muted">Entering <b>${esc(w.name)}</b>. Play as yourself, or take over one of its characters: you post as them and the AI stops playing them.</p>
       ${playAsChooserHTML(w, 'enter-pick', S.enterPick.playAs)}
+      ${everyoneDied(w) ? `<div class="all-gone">${I.candle}<span>Everyone in ${esc(w.name)} has died, so you can only play as yourself, or add other characters to the world.</span><button class="btn ghost sm" data-act="add-chars" data-id="${w.id}">${I.plus}<span>Add characters</span></button></div>` : ''}
       <label class="check"><input type="checkbox" id="enter-dont-ask"><span><b>Don't ask again for this world</b><small>You can change it in World settings.</small></span></label>
     </div>
     <div class="modal-foot"><span class="grow"></span><button class="btn primary" data-act="enter-go">Enter world</button></div>`;

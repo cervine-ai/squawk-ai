@@ -336,7 +336,12 @@ function drawEventSetup() {
           <button class="ev-mode ${st.mode === 'ai' ? 'on' : ''}" data-act="ev-mode" data-mode="ai">${I.sparkle}<b>Surprise me</b><span>The AI builds a scene from what you've been doing lately.</span></button>
           <button class="ev-mode ${st.mode === 'own' ? 'on' : ''}" data-act="ev-mode" data-mode="own">${I.edit}<b>Write my own</b><span>Describe the scene and the AI plays it out.</span></button>
         </div>
-        ${st.mode === 'own' ? `<textarea id="ev-premise" rows="4" maxlength="2000" placeholder="${st.solo ? "Where are you, what's happening, what do you want to happen? e.g. I sneak into the old lighthouse at night to see what's making the light flicker." : "Where are you, what's happening, what do you want to happen? e.g. I bump into Edgar at the midnight fish market and he's selling his poems for fries."}">${esc(st.premise)}</textarea>` : ''}
+        ${st.mode === 'own' ? `<textarea id="ev-premise" rows="${st.premiseBefore != null ? 7 : 4}" maxlength="2000" placeholder="${st.solo ? "Where are you, what's happening, what do you want to happen? e.g. I sneak into the old lighthouse at night to see what's making the light flicker." : "Where are you, what's happening, what do you want to happen? e.g. I bump into Edgar at the midnight fish market and he's selling his poems for fries."}">${esc(st.premise)}</textarea>
+        <div class="ev-enhance">
+          <button class="btn ghost sm ${st.enhancing ? 'loading' : ''}" data-act="ev-enhance" ${st.enhancing ? 'disabled' : ''}>${I.sparkle}<span>Enhance prose with AI</span></button>
+          ${st.premiseBefore != null && !st.enhancing ? `<button class="btn ghost sm" data-act="ev-enhance-undo">${I.undo}<span>Undo</span></button>` : ''}
+          <small class="muted">Rewrites what you wrote into a full scene setup, as long as a Surprise me one.</small>
+        </div>` : ''}
       </div>
       <div class="event-foot"><div class="event-btns"><button class="btn primary" data-act="ev-start">${I.sparkle}<span>Start event</span></button></div></div>
     </div>`;
@@ -357,6 +362,32 @@ ACTIONS['ev-who'] = (el) => {
   drawEventSetup();
 };
 ACTIONS['ev-mode'] = (el) => { S.evSetup.mode = el.dataset.mode; drawEventSetup(); };
+
+// Write my own: the AI turns what you wrote into a full setup (Undo puts yours back).
+ACTIONS['ev-enhance'] = async () => {
+  const w = curWorld(), st = S.evSetup, text = st.premise.trim();
+  if (!text) return toast('Write something first, then the AI can build on it.', 'error');
+  if (!activeProvider()) return toast('Connect an AI first (Main menu → AI connections).', 'error');
+  st.enhancing = true;
+  drawEventSetup();
+  try {
+    const premise = await Engine.enhancePremise(w.id, text, st.solo ? [] : st.charIds);
+    if (S.evSetup !== st) return; // closed meanwhile
+    st.premiseBefore = st.premise;
+    st.premise = premise;
+  } catch (e) {
+    toast('Could not enhance it: ' + e.message, 'error');
+  } finally {
+    st.enhancing = false;
+    if (S.evSetup === st && $('#ev-premise')) drawEventSetup();
+  }
+};
+ACTIONS['ev-enhance-undo'] = () => {
+  const st = S.evSetup;
+  st.premise = st.premiseBefore ?? st.premise;
+  st.premiseBefore = null;
+  drawEventSetup();
+};
 
 ACTIONS['ev-start'] = () => {
   const w = curWorld();

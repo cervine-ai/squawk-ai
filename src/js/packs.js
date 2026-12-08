@@ -89,6 +89,7 @@ function importSave(raw, refMap, stats) {
   if (!isObj(raw) || typeof raw.name !== 'string') return null;
   const w = remapIds(raw, refMap);
   w.id = uid(); // a new world here, even if this device has the original
+  delete w.branch; // a story of its own here, not a branch of one on the other device
   w.name = cleanStr(w.name, 60).trim() || 'Imported world';
   // Shapes the app relies on; anything missing or wrong is rebuilt by migrate().
   for (const k of ['squawks', 'notifications', 'events', 'log', 'stories', 'npcs', 'news', 'worldAchievements', 'characterIds', 'napTimes', 'traits']) if (!Array.isArray(w[k])) delete w[k];
